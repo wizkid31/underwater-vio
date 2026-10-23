@@ -1,0 +1,20 @@
+{
+  "mode": "fused",
+  "name": "fused_v1",
+  "train": [
+    "01",
+    "02",
+    "03",
+    "05"
+  ],
+  "val": [
+    "06"
+  ],
+  "epochs": 15,
+  "bs": 64,
+  "lr": 0.0003,
+  "frac": 1.0,
+  "patience": 5,
+  "no_pretrained": false,
+  "seed": 0
+}

@@ -1,0 +1,25 @@
+{
+  "mode": "cam",
+  "name": "cam_final_s2",
+  "train": [
+    "01",
+    "02",
+    "03",
+    "05",
+    "06"
+  ],
+  "val": [
+    "none"
+  ],
+  "img_mode": "pair_diff",
+  "wd": 0.001,
+  "backbone_lr_scale": 0.3,
+  "modality_dropout": 0.3,
+  "epochs": 8,
+  "bs": 64,
+  "lr": 0.0003,
+  "frac": 1.0,
+  "patience": 5,
+  "no_pretrained": false,
+  "seed": 2
+}

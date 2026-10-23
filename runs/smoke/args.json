@@ -1,0 +1,20 @@
+{
+  "mode": "fused",
+  "name": "smoke",
+  "train": [
+    "01",
+    "02",
+    "03",
+    "05"
+  ],
+  "val": [
+    "06"
+  ],
+  "epochs": 1,
+  "bs": 64,
+  "lr": 0.0003,
+  "frac": 0.05,
+  "patience": 5,
+  "no_pretrained": false,
+  "seed": 0
+}
