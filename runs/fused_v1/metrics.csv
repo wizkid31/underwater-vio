@@ -1,5 +1,0 @@
-run,mode,seq,method,pairs,trans_cm,rot_deg,ATE_m,drift_pct,dist_m
-fused_v1,fused,04,model,768,3.32,0.797,8.349,82.22,43.7
-fused_v1,fused,04,baseline,768,5.466,2.4486,8.964,79.12,43.7
-fused_v1,fused,07,model,445,2.333,0.5246,2.828,32.43,23.4
-fused_v1,fused,07,baseline,445,4.472,2.5375,6.395,75.75,23.4
