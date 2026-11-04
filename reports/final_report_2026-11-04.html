@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Underwater VO Final Report</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1b1f24; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  h2 { font-size: 13.5pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #2a6f97; color: #12344d; }
+  h3 { font-size: 11pt; margin: 14px 0 4px; color: #12344d; }
+  .sub { color: #5b6470; margin-bottom: 14px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #cfd6de; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #eef3f7; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .box { border: 1px solid #cfd6de; border-left: 5px solid #2a6f97; background: #f6f9fb; padding: 8px 12px; margin: 8px 0 12px; }
+  .warn { border-left-color: #c1121f; background: #fdf4f4; }
+  .ok { color: #2d6a4f; font-weight: 600; } .bad { color: #c1121f; font-weight: 600; } .mid { color: #b06a00; font-weight: 600; }
+  img { width: 100%; margin: 4px 0; }
+  ul, ol { margin: 4px 0 8px 18px; padding: 0; } li { margin: 2px 0; }
+  .small { font-size: 9pt; color: #5b6470; }
+  .pb { page-break-before: always; }
+  code { font-size: 9pt; background: #eef3f7; padding: 0 3px; }
+</style></head><body>
+
+<h1>Underwater Visual Odometry with a CNN-LSTM</h1>
+<div class="sub">Final report · AQUALOC Harbor sequences, camera only · 4 November 2026 · deadline 5 November, 15:00</div>
+
+<div class="box">
+<b>At a glance</b>
+<ul>
+<li><b>Goal:</b> predict the underwater robot's motion, and so its trajectory, from its camera images alone, with a CNN-LSTM.</li>
+<li><b>Result on the untouched test sequences (seq03, seq06):</b> the final model <span class="ok">clearly beats the reference</span> (always predicting the average step). Per-step translation error is <b>1.30 / 1.42 cm vs 2.78 / 2.38 cm</b>, rotation error <b>0.74° / 0.71° vs 2.01° / 2.22°</b>, and raw trajectory error <b>2.09 / 2.33 m vs 7.10 / 3.39 m</b>.</li>
+<li><b>Main weakness:</b> step <i>size</i>. On the test sequences the robot moves about half as fast as in training, and the model overestimates its steps by about 35%. Directions and rotations are good; distances drift.</li>
+<li><b>How we got here:</b> the first model (learned correlation features) memorised the training scenes and failed the agreed gate. A second model that sees only <i>how far image regions moved</i> passed it (4 of 5 folds) and became the final model.</li>
+<li><b>Honesty notes:</b> one training run per setting (no repeat runs); the second model was chosen after seeing development results; the test sequences contain no hazy or glare frames, so they are easier than parts of the development data.</li>
+</ul>
+</div>
+
+<h2>1. Task and scope</h2>
+<p>The robot carries a downward-looking camera. Between two labelled frames (0.25 s apart) it moves a few centimetres and turns a few degrees. The model looks at a short sequence of frames and predicts each step's motion: three translation values and three rotation values. Chaining the steps reconstructs the path. Agreed scope: only the <b>Harbor</b> site (7 sequences) and <b>images only</b>. The IMU and the pressure sensor are not model inputs; pressure was used once, to check the ground truth.</p>
+
+<table>
+<tr><th>Item</th><th>Details</th></tr>
+<tr><td>Data</td><td>7 sequences, 30,260 grayscale frames (640×512, 20 per second); ground truth from COLMAP (a 3D-reconstruction tool) every 5th frame, 5,942 valid steps after cleaning</td></tr>
+<tr><td>Split</td><td>Development: seq01, 02, 04, 05, 07, used in rotation (train on 4, evaluate on the 5th). Test: <b>seq03 and seq06, untouched until one final run</b></td></tr>
+<tr><td>Reference</td><td>"Average motion": predict the training sequences' mean step for every step. A model that cannot beat this has not learned motion from the images.</td></tr>
+<tr><td>Gate (fixed in advance)</td><td>Beat the reference on both mean translation and mean rotation error in at least 4 of 5 development folds</td></tr>
+</table>
+
+<h2>2. What was done</h2>
+<h3>Stage 1: checking the ground truth</h3>
+<ul>
+<li>Files complete and consistent; the pose convention (camera-to-world, quaternion x, y, z, w) was proven from the images (0.39° agreement; other readings are off by 9–12°).</li>
+<li>7 tracking gaps found; sequences are split there and no sample crosses a gap.</li>
+<li>Scale: the 2021 ground-truth files agree with the pressure sensor vertically (slope 1.00–1.11) and show no stretching between axes. <span class="mid">Unresolved:</span> a calibration board in seq01 measures about 20% larger than in the other sequences; seq01 was kept with its labels unchanged, as agreed.</li>
+</ul>
+<h3>Stage 2: preparing the images</h3>
+<ul>
+<li>Fisheye distortion removed and frames resized to 320×256; checked against the ground truth (0.31° vs 0.36° for the originals).</li>
+<li>Frames flagged for low texture or glare, for diagnosis only; all frames are used for training.</li>
+<li>Training samples: windows of 11 keyframes (10 steps). Evaluation scores every step exactly once.</li>
+</ul>
+<h3>Stage 3: models and training</h3>
+<ul>
+<li><b>Model 1, correlation model:</b> a ResNet-18 (pretrained on ImageNet) extracts features from both frames; a correlation layer compares them over ±48 pixels; a small CNN head and a 2-layer LSTM predict the step. After a fit test it got cosine correlation and GroupNorm.</li>
+<li>Result: it fitted the training sequences well (training loss 0.46) but on held-out sequences was no better than the reference: <span class="bad">gate failed</span>, 1 of 5 folds. It had memorised what the training scenes look like.</li>
+<li><b>Model 2, displacement-field model (final):</b> the same ResNet features, but a fixed (not learned) step converts the correlation into a map of <i>how far each image region moved</i>. The learned head and the LSTM see only that motion map, not the scene's appearance, which removes the memorisation route.</li>
+<li>Training, identical for both: AdamW, learning rate 1e-4, 30 epochs (fixed by a rule written before training), batch 4, photometric augmentation; on an Apple M5 Mac, about 1–1.5 h per fold.</li>
+<li>Planned but dropped after the first gate failed: repeat runs with a second seed, CLAHE contrast enhancement and time-reversal augmentation. This is recorded in <code>PLAN.md</code>.</li>
+</ul>
+
+<h2 class="pb">3. Cross-validation results (development sequences)</h2>
+<img src="figures/cv_final.png" alt="Per-fold translation and rotation errors for the three methods">
+<table>
+<tr><th>Held-out</th><th>Translation (cm)<br>final / model 1 / ref</th><th>Rotation (°)<br>final / model 1 / ref</th><th>Raw trajectory error (m)<br>final / model 1 / ref</th><th>True / predicted step size</th><th>Gate</th></tr>
+<tr><td>seq01</td><td class="n">2.77 / 2.59 / 2.56</td><td class="n">0.65 / 1.62 / 1.63</td><td class="n">3.97 / 9.17 / 5.98</td><td class="n">1.58</td><td class="bad">no</td></tr>
+<tr><td>seq02</td><td class="n">2.07 / 3.78 / 3.70</td><td class="n">0.84 / 2.25 / 2.30</td><td class="n">1.50 / 5.85 / 3.13</td><td class="n">1.18</td><td class="ok">yes</td></tr>
+<tr><td>seq04</td><td class="n">2.28 / 5.42 / 5.52</td><td class="n">1.04 / 2.53 / 2.45</td><td class="n">1.73 / 1.83 / 1.89</td><td class="n">1.22</td><td class="ok">yes</td></tr>
+<tr><td>seq05</td><td class="n">1.36 / 3.07 / 3.05</td><td class="n">0.94 / 2.04 / 2.00</td><td class="n">4.41 / 5.93 / 5.37</td><td class="n">0.96</td><td class="ok">yes</td></tr>
+<tr><td>seq07</td><td class="n">2.19 / 3.80 / 4.45</td><td class="n">1.35 / 2.50 / 2.54</td><td class="n">0.77 / 0.98 / 1.47</td><td class="n">1.09</td><td class="ok">yes</td></tr>
+</table>
+<p>The final model <span class="ok">passed the gate (4 of 5)</span>. Rotation error is about half the reference's on every fold, and its raw trajectory error is the lowest on every fold. seq01 fails on translation only: the model's steps there are too short (true steps 1.58× longer), which fits seq01's unresolved scale question but does not prove it. <span class="small">Because model 2 was chosen after seeing these folds, these scores are somewhat optimistic; section 4 is the honest measure.</span></p>
+
+<h2>4. Final test (seq03 and seq06, run once)</h2>
+<p>The final model was trained on all five development sequences with the same settings, then evaluated once on seq03 and seq06. Nothing was changed after seeing the result. The reference uses the mean step of all five development sequences.</p>
+<table>
+<tr><th>Measure</th><th>seq03: model</th><th>seq03: reference</th><th>seq06: model</th><th>seq06: reference</th></tr>
+<tr><td>Steps scored</td><td class="n">1,030</td><td class="n">1,030</td><td class="n">507</td><td class="n">507</td></tr>
+<tr><td>Translation error per step, mean (95% interval)</td><td class="n"><b>1.30 cm</b> (1.19–1.41)</td><td class="n">2.78 cm</td><td class="n"><b>1.42 cm</b> (1.26–1.60)</td><td class="n">2.38 cm</td></tr>
+<tr><td>Rotation error per step, mean (95% interval)</td><td class="n"><b>0.74°</b> (0.67–0.81)</td><td class="n">2.01°</td><td class="n"><b>0.71°</b> (0.65–0.78)</td><td class="n">2.22°</td></tr>
+<tr><td>Direction-of-travel error, median</td><td class="n"><b>15.6°</b></td><td class="n">68.1°</td><td class="n"><b>15.4°</b></td><td class="n">51.2°</td></tr>
+<tr><td>Raw trajectory error (rigid alignment only)</td><td class="n"><b>2.09 m</b></td><td class="n">7.10 m</td><td class="n"><b>2.33 m</b></td><td class="n">3.39 m</td></tr>
+<tr><td>Scale-aligned trajectory error</td><td class="n"><b>1.45 m</b></td><td class="n">1.68 m</td><td class="n"><b>0.98 m</b></td><td class="n">1.11 m</td></tr>
+<tr><td>Mean step: true / predicted</td><td class="n" colspan="2">2.24 cm / 2.97 cm (best scale fit 0.68, interval 0.65–0.72)</td><td class="n" colspan="2">2.31 cm / 3.20 cm (best scale fit 0.67, interval 0.61–0.74)</td></tr>
+</table>
+<img src="figures/test_trajectories.png" alt="Top view of ground truth, model and reference trajectories on seq03 and seq06">
+<p class="small">Top view. Each predicted path is rotated and shifted (not scaled) to best fit the ground truth. The reference's constant average step bends into a long arc; the model follows the turns but covers too much distance.</p>
+
+<h3>Reading the test result</h3>
+<ul>
+<li><b>The model has learned motion from images, and it transfers.</b> Translation and rotation errors are roughly halved or better against the reference on both unseen sequences, with intervals well clear of it. The direction of travel is usually right (median 15°, against 51–68° for the reference).</li>
+<li><b>Step size is the weak point.</b> The robot moves about 2.2–2.3 cm per step in seq03 and seq06, about half the development average (3.9–5.7 cm). The model predicts about 3.0–3.2 cm: it moves towards the true speed but is pulled towards the speeds it was trained on. That overestimate is what makes the trajectory drift; once scale is corrected, its trajectory error is only modestly better than the reference's.</li>
+<li><b>Scale-aligned error flatters the reference.</b> Scale alignment can shrink the reference's arc towards the cloud of true positions, so the small gap in that row understates the model's advantage. The raw figures are the fairer comparison.</li>
+<li><b>Easier conditions.</b> seq03 and seq06 contain no frames flagged for low texture or glare (the development sequences have 3–9%), so this test does not show how the model copes with poor images.</li>
+</ul>
+
+<h2 class="pb">5. Limitations</h2>
+<table>
+<tr><th>Limitation</th><th>Effect</th></tr>
+<tr><td>Step size biased towards the training speeds</td><td>Trajectories drift when the robot moves faster or slower than in training (test: about 35% too long; seq01: about 37% too short)</td></tr>
+<tr><td>One training run per setting</td><td>Run-to-run variation is unknown; small differences between folds should not be over-read</td></tr>
+<tr><td>Final model chosen after seeing development results</td><td>Cross-validation scores are somewhat optimistic; the test result is unaffected because the test was run once at the end</td></tr>
+<tr><td>seq01 scale question unresolved</td><td>A 20% label scale difference in one training sequence could bias the learned step size</td></tr>
+<tr><td>Test sequences have no hazy or glare frames</td><td>Behaviour on poor images is only known from the development folds</td></tr>
+<tr><td>Camera only; absolute scale from monocular images</td><td>Scale is learned from training data, not measured; the IMU and pressure sensor could constrain it but were out of scope</td></tr>
+</table>
+
+<h2>6. Recommended next steps</h2>
+<ol>
+<li><b>Fix the scale with other sensors:</b> combine the model's output with the IMU and the pressure sensor in a Kalman filter (the model as a velocity measurement). Pressure fixes depth outright, and the IMU constrains speed between frames. Estimated 8–12 hours. Tune on development sequences only and report it separately from the camera-only result.</li>
+<li><b>Repeat runs:</b> 2–3 seeds per fold to measure run-to-run noise.</li>
+<li><b>Speed variety in training:</b> resample training windows with skipped frames (2× or 3× speed) so the model sees a wider range of step sizes. This targets the main weakness directly.</li>
+<li><b>Resolve seq01's scale:</b> find the board's true size, or test the effect of excluding or rescaling seq01, on development data only.</li>
+<li><b>The dropped comparisons</b> (CLAHE contrast enhancement, time-reversal augmentation) on the final model.</li>
+</ol>
+
+<h2>7. Files and reproduction</h2>
+<table>
+<tr><th>What</th><th>Where</th></tr>
+<tr><td>Plan and every decision with its date</td><td><code>data/processed/harbor/stage3/PLAN.md</code></td></tr>
+<tr><td>Cross-validation report, all tables</td><td><code>data/processed/harbor/stage3/CV_REPORT.md</code></td></tr>
+<tr><td>Final model, metrics and per-step predictions</td><td><code>data/processed/harbor/stage3/runs/final_flow_s0/</code></td></tr>
+<tr><td>References</td><td><code>data/processed/harbor/stage3/references/</code> (development folds and <code>test_average_motion_metrics.json</code>)</td></tr>
+<tr><td>Stage 1 and 2 reports</td><td><code>data/processed/harbor/stage1/STAGE1_REPORT.md</code>, <code>stage2/STAGE2_REPORT.md</code></td></tr>
+<tr><td>Final training and test</td><td><code>python train/run.py --final --model flow --seed 0 --epochs 30 --i-am-doing-the-final-test</code></td></tr>
+<tr><td>Test reference and figures</td><td><code>python train/test_reference.py</code>, <code>python reports/make_final_figures.py</code></td></tr>
+</table>
+<p class="small">Original AQUALOC files were not modified. The test sequences were used only in the single final evaluation.</p>
+
+</body></html>

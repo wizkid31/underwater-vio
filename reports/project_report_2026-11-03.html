@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Underwater VO Progress Report</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1b1f24; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  h2 { font-size: 13.5pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #2a6f97; color: #12344d; }
+  h3 { font-size: 11pt; margin: 14px 0 4px; color: #12344d; }
+  .sub { color: #5b6470; margin-bottom: 14px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 9.5pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #cfd6de; padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: #eef3f7; }
+  .box { border: 1px solid #cfd6de; border-left: 5px solid #2a6f97; background: #f6f9fb; padding: 8px 12px; margin: 8px 0 12px; }
+  .warn { border-left-color: #c1121f; background: #fdf4f4; }
+  .ok { color: #2d6a4f; font-weight: 600; } .bad { color: #c1121f; font-weight: 600; } .mid { color: #b06a00; font-weight: 600; }
+  img { width: 100%; margin: 4px 0; }
+  ul { margin: 4px 0 8px 18px; padding: 0; } li { margin: 2px 0; }
+  .small { font-size: 9pt; color: #5b6470; }
+  .pb { page-break-before: always; }
+  code { font-size: 9pt; background: #eef3f7; padding: 0 3px; }
+</style></head><body>
+
+<h1>Underwater Visual Odometry with a CNN-LSTM</h1>
+<div class="sub">Progress report · AQUALOC Harbor sequences · 3 November 2026, 21:30 · deadline 5 November, 15:00</div>
+
+<div class="box">
+<b>At a glance</b>
+<ul>
+<li><b>Goal:</b> predict the underwater robot's motion (and so its trajectory) from its camera images alone, using a CNN-LSTM.</li>
+<li><b>Done:</b> the data is validated, cleaned and preprocessed; the model is designed, checked and built; training and evaluation code works; cross-validation training is running on the Mac.</li>
+<li><b>How it's going:</b> the model learns its training sequences well, but on unseen sequences it is <span class="bad">only about as good as always predicting the average step</span> (better on 1 of 3 finished folds). Rotation and direction of travel are hardly learned.</li>
+<li><b>Main problem now:</b> the model memorises the training sequences instead of learning motion that transfers (overfitting). The agreed gate has failed, so the planned CLAHE and time-reversal comparisons will not run.</li>
+<li><b>Decision needed from you:</b> how to use the remaining ~37 hours (section 7).</li>
+</ul>
+</div>
+
+<h2>1. What we are trying to do</h2>
+<p>The robot carries a downward-looking camera. Between two camera frames it moves a few centimetres and turns a few degrees. The aim is a model that looks at consecutive frames and predicts that motion, three translation values and three rotation values, so that chaining the predictions reconstructs the robot's path. The model is a <b>CNN-LSTM</b>: a CNN extracts what changed between two frames, and an LSTM uses the sequence of recent steps.</p>
+<p>Scope agreed: only the <b>Harbor</b> site (7 sequences), and <b>images only</b>. The IMU and the pressure sensor are not model inputs; pressure was used once, only to check the ground truth.</p>
+
+<h2>2. The data</h2>
+<table>
+<tr><th>Item</th><th>Details</th></tr>
+<tr><td>Sequences</td><td>7 Harbor sequences, about 25 minutes of video in total, 30,260 grayscale frames (640×512, 20 per second)</td></tr>
+<tr><td>Ground truth</td><td>Camera positions from COLMAP (a 3D-reconstruction tool), one every 5 frames: 5,956 labelled keyframes and 5,942 motion steps after cleaning</td></tr>
+<tr><td>Typical motion</td><td>about 4 cm and 2° between labelled keyframes; median image shift about 9 pixels at the stored resolution</td></tr>
+<tr><td>Split</td><td>seq01, 02, 04, 05, 07 for development (train on 4, test on the 5th, rotating); <b>seq03 and seq06 held back untouched</b> for one final test</td></tr>
+</table>
+
+<h2>3. What has been done and achieved</h2>
+<h3>Stage 1: checking the ground truth</h3>
+<ul>
+<li>All files are complete and consistent: every label has its image, with no duplicates, missing values or broken files.</li>
+<li><b>The pose format was proven from the images themselves:</b> it is camera-to-world with the quaternion stored x, y, z, w. That reading matches motion measured directly from the images to 0.39°; every other reading is off by 9–12°.</li>
+<li><b>7 gaps found</b> where COLMAP lost track (up to 280 frames). Sequences are split into segments there, and no training sample crosses a gap.</li>
+<li><b>Scale:</b> the newer (2021) ground-truth files are metric. Vertically they agree with the pressure sensor (slope 1.00–1.11), and an image-based test shows no stretching between axes. The older files are inconsistent, by up to 37%, and are not used.</li>
+</ul>
+<h3>Stage 2: preparing the images</h3>
+<ul>
+<li>The lens distortion is removed and frames are resized to 320×256. Checked: no black pixels, and corrected images match the ground truth at least as well as the originals (0.31° vs 0.36°).</li>
+<li>Quality flags (low texture/haze, glare, brightness jumps) are recorded but used only for analysis. Haze is a real condition the model must handle, so hazy frames are not removed.</li>
+<li>1,170 training windows of 11 frames are built, enough in every sequence.</li>
+</ul>
+<img src="figures/geometry_before_after.png">
+<div class="small">Raw camera frames (left of each pair) and the corrected, resized frames the model uses (right).</div>
+
+<h3>Stage 3: model design and training setup</h3>
+<ul>
+<li><b>Design chosen from measurements, not guesses:</b> the CNN compares frames at 1/4 resolution with a ±48-pixel search range. A test showed this resolution is 2–2.5× more precise than 1/8, and the range covers 99.3% of real motions.</li>
+<li>A pretrained ResNet-18 (ImageNet) provides the image features. Its checksum is verified, and its first layers are frozen.</li>
+<li><b>Two reference baselines</b> to judge the model against: "always predict the average step", and classical geometry (feature matching). The classical method only works on 11–76% of steps on these images.</li>
+<li>All evaluation rules were fixed <i>before</i> training: how overlapping windows are scored, the gate, and the epoch-count rule.</li>
+</ul>
+
+<div class="pb"></div>
+<h2>4. Current results</h2>
+<p>Cross-validation is under way on the Mac (about 1.2 h per run). Finished so far: held-out seq07, seq01 and seq02. seq04 is running, then seq05.</p>
+<img src="figures/fold_results.png">
+<table>
+<tr><th>Held-out</th><th>Translation error (cm/step)<br>model vs reference</th><th>Rotation error (°/step)<br>model vs reference</th><th>Trajectory error, raw (m)<br>model vs reference</th><th>Better than reference on both?</th></tr>
+<tr><td>seq07</td><td>3.80 vs 4.45</td><td>2.50 vs 2.54</td><td>0.98 vs 1.47</td><td class="ok">yes (barely on rotation)</td></tr>
+<tr><td>seq01</td><td>2.59 vs 2.56</td><td>1.62 vs 1.63</td><td>9.17 vs 5.98</td><td class="bad">no</td></tr>
+<tr><td>seq02</td><td>3.78 vs 3.70</td><td>2.25 vs 2.30</td><td>5.85 vs 3.13</td><td class="bad">no</td></tr>
+</table>
+<p><b>What this means:</b> on two of three unseen sequences the model is no better than predicting the average step every time, and its chained trajectories are worse. Rotation and direction of travel are barely learned: direction errors have a median of 30–43°.</p>
+
+<h3>Why: the model memorises instead of generalising</h3>
+<img src="figures/pilot_curves.png">
+<p>On its training sequences the error kept falling (training loss 1.0 → 0.46, left). On the unseen sequence it barely moved after the first few epochs (middle and right). That's the classic sign of <b>overfitting</b>: with only four training sequences, the model can partly memorise what each place looks like instead of learning how motion appears in the image.</p>
+
+<h3>The seq01 scale question</h3>
+<p>The calibration board measures about 20% larger in seq01 than elsewhere, which could mean seq01's labels have the wrong scale. The cross-validation check so far finds no sign of it: predicted step sizes on seq01 are only 6% smaller than the truth, vs 23% on seq07. But the model is too weak for this to be strong evidence either way. Evidence is kept separate as agreed: metric vertical scale (supported), no stretching between axes (supported), independent absolute 3D scale (not available).</p>
+
+<h2>5. Problems found and how each was handled</h2>
+<table>
+<tr><th>Problem</th><th>How it was found</th><th>What was done</th><th>Status</th></tr>
+<tr><td>Gaps in the ground truth (up to 280 frames)</td><td>Stage-1 checks</td><td>Segments split at gaps; no sample crosses one</td><td class="ok">solved</td></tr>
+<tr><td>Two ground-truth versions with different scales</td><td>Pressure check</td><td>Newer metric files used, unmodified; old ones dropped</td><td class="ok">solved</td></tr>
+<tr><td>seq01 board ~20% larger</td><td>Board measured in every sequence</td><td>Documented, not "fixed"; tracked in every report</td><td class="mid">open</td></tr>
+<tr><td>Quality thresholds first chosen using test sequences too</td><td>Review</td><td>Re-checked on development sequences only, then frozen</td><td class="ok">solved</td></tr>
+<tr><td>"Featureless" flag actually marked haze</td><td>Looking at flagged frames</td><td>Renamed <code>low_texture</code>; no frames removed</td><td class="ok">solved</td></tr>
+<tr><td>My estimate of image motion (3–6 px) was wrong; it is ~9 px</td><td>Measured on 4,375 pairs</td><td>Search range widened to ±48 px</td><td class="ok">solved</td></tr>
+<tr><td>Several of my own code bugs (sign conventions, a frozen-layer setting, a file name clash)</td><td>Sanity checks and tests</td><td>Fixed before results were used</td><td class="ok">solved</td></tr>
+<tr><td>First model barely learned at all</td><td>Pilot run</td><td>Training-only tests: adding normalisation in the network fixed it (0.94 → 0.68)</td><td class="ok">solved</td></tr>
+<tr><td>No money, 48 hours, a fanless Mac that throttles</td><td>Budget planning</td><td>Faster epochs, a priority queue, a deadline guard, 6 h reserved for the final test</td><td class="ok">managed</td></tr>
+<tr><td>Limited Claude credits (no reset before the deadline)</td><td>Usage check</td><td>Stopped overnight monitoring; the queue runs unattended</td><td class="ok">managed</td></tr>
+<tr><td><b>Model overfits; no better than the average on 2 of 3 folds</b></td><td>Cross-validation</td><td>Gate failed as designed; options in section 7</td><td class="bad">open, main issue</td></tr>
+</table>
+
+<h2>6. What is running and what's next by default</h2>
+<ul>
+<li><b>Now:</b> seq04, then seq05 (seed 0), finishing around 23:40.</li>
+<li><b>Then, by default:</b> the same 5 folds again with a second seed (until about 06:00 on 4 Nov), which measures run-to-run noise.</li>
+<li>CLAHE and time reversal <b>will not run</b>: the gate has failed.</li>
+<li><b>Reserved:</b> the final model and the one-time test on seq03/06 (morning of 5 Nov), then the final report.</li>
+</ul>
+
+<h2>7. Decision needed: how to use the remaining time</h2>
+<div class="box warn">
+<p>Running the second seed tells us how noisy the current, weak model is. That has little value now that we know it doesn't generalise. The better use of about 20 hours is to <b>tackle the overfitting</b>, testing on the development folds only.</p>
+<p><b>Most promising fix (my recommendation):</b> the <i>displacement-field</i> version already built and tested. Instead of image features, its head sees only <i>how far each part of the image moved</i>. It cannot memorise what a place looks like, which targets the overfitting directly, and in the earlier fit test it also learned fastest (0.62 vs 0.68). It would run the same 5 folds (about 6 hours), compared with the current baseline under the same rules.</p>
+<p><b>Alternatives:</b> more regularisation (stronger augmentation, a smaller head), or simply accept and report the current result honestly.</p>
+<p>Whatever is chosen, seq03 and seq06 stay untouched until one final test, and the report will state plainly what did and didn't work.</p>
+</div>
+
+<h2>Where everything is</h2>
+<table class="small">
+<tr><th>What</th><th>Location</th></tr>
+<tr><td>Stage reports</td><td><code>data/processed/harbor/stage1/</code>, <code>stage2/</code>, <code>design_check/</code>, <code>stage3/CV_REPORT.md</code></td></tr>
+<tr><td>Plan and rules (written before results)</td><td><code>data/processed/harbor/stage3/PLAN.md</code>, <code>design_check/DESIGN_CHECK.md</code></td></tr>
+<tr><td>Code</td><td><code>preprocessing/</code>, <code>design/</code>, <code>model/</code>, <code>train/</code></td></tr>
+<tr><td>Raw data</td><td><code>data/raw/</code> (never modified)</td></tr>
+</table>
+</body></html>
