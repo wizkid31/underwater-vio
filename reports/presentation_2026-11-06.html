@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Underwater VO Presentation</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  :root { --ink:#16222e; --mute:#5b6470; --blue:#2a6f97; --deep:#12344d; --line:#d5dde5; --soft:#f3f7fa; --red:#c1121f; --green:#2d6a4f; --amber:#b06a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background:#fff; }
+  .s { width:1280px; height:720px; padding:56px 72px 48px; position:relative; page-break-after: always; overflow:hidden; display:flex; flex-direction:column; }
+  .s:last-child { page-break-after: auto; }
+  .kick { font-size:15px; letter-spacing:.12em; text-transform:uppercase; color:var(--blue); font-weight:700; margin-bottom:8px; }
+  h1 { font-size:46px; line-height:1.1; margin:0 0 14px; color:var(--deep); }
+  h2 { font-size:34px; line-height:1.15; margin:0 0 22px; color:var(--deep); }
+  p, li { font-size:21px; line-height:1.42; }
+  ul { margin:0; padding-left:24px; } li { margin:0 0 10px; }
+  .num { position:absolute; right:40px; bottom:24px; font-size:13px; color:var(--mute); }
+  .foot { position:absolute; left:72px; bottom:24px; font-size:13px; color:var(--mute); }
+  .cols { display:flex; gap:40px; flex:1; min-height:0; align-items:flex-start; }
+  .cols > .imgwrap { align-self:stretch; }
+  .cols > div { flex:1; min-width:0; }
+  .card { background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:18px 22px; }
+  .card h3 { margin:0 0 8px; font-size:20px; color:var(--deep); }
+  .card p, .card li { font-size:18px; }
+  .big { font-size:54px; font-weight:800; color:var(--blue); line-height:1; }
+  .bigl { font-size:16px; color:var(--mute); margin-top:6px; }
+  table { border-collapse:collapse; width:100%; font-size:18px; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; }
+  th { color:var(--mute); font-weight:600; font-size:15px; text-transform:uppercase; letter-spacing:.04em; }
+  td.n { text-align:right; font-variant-numeric: tabular-nums; }
+  .ok { color:var(--green); font-weight:700; } .bad { color:var(--red); font-weight:700; } .mid { color:var(--amber); font-weight:700; }
+  .imgwrap { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+  .imgwrap img { max-width:100%; max-height:100%; object-fit:contain; }
+  .title { background: linear-gradient(135deg, #0d2a3d 0%, #1d5677 100%); color:#fff; justify-content:center; }
+  .title h1 { color:#fff; font-size:58px; }
+  .title p { color:#cfe2ee; font-size:24px; }
+  .title .kick { color:#9fd0ea; }
+  .flow { display:flex; align-items:stretch; gap:14px; margin:6px 0 24px; }
+  .flow .b { flex:1; background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:14px; font-size:17px; text-align:center; }
+  .flow .b b { display:block; font-size:18px; color:var(--deep); margin-bottom:4px; }
+  .flow .b.fixed { border:2px dashed var(--blue); }
+  .flow .a { align-self:center; font-size:26px; color:var(--mute); }
+  .callout { border-left:6px solid var(--blue); background:var(--soft); padding:14px 20px; font-size:20px; margin-top:auto; }
+  .callout.red { border-left-color:var(--red); background:#fdf4f4; }
+  .cover { padding:0; flex-direction:row; background:#ffffff; color:var(--ink); }
+  .cover-text { flex:0 0 700px; padding:84px 64px 0 80px; position:relative; }
+  .cover-text::before { content:""; position:absolute; left:0; top:0; bottom:0; width:12px; background:linear-gradient(180deg,#2a6f97,#4cc3d3); }
+  .cover-tag { font-size:14px; letter-spacing:.18em; text-transform:uppercase; color:#2a6f97; font-weight:700; }
+  .cover h1 { color:#0d2a3d; font-size:68px; line-height:1.03; margin:20px 0 0; letter-spacing:-.015em; }
+  .cover-sub { color:#4a5866; font-size:22px; line-height:1.45; margin:26px 0 0; max-width:540px; }
+  .cover-sub b { color:#0d2a3d; }
+  .cover-team-label { margin-top:46px; font-size:13px; letter-spacing:.18em; text-transform:uppercase; color:#2a6f97; font-weight:700; }
+  .cover-team { margin-top:12px; width:470px; border-top:2px solid #0d2a3d; }
+  .cover-team div { display:flex; justify-content:space-between; align-items:baseline; padding:11px 2px; border-bottom:1px solid #d5dde5; font-size:20px; color:#16222e; }
+  .cover-team i { font-style:normal; font-size:15px; color:#5b6470; letter-spacing:.06em; font-variant-numeric:tabular-nums; }
+  .cover-img { flex:1; background:url("figures/title_bg.jpg") 70% center/cover no-repeat; position:relative; }
+  .cover-img::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg, rgba(13,42,61,.35), rgba(13,42,61,0) 40%); }
+</style></head><body>
+
+<!-- 1 title -->
+<section class="s cover">
+  <div class="cover-text">
+    <div class="cover-tag">AQUALOC Harbor · Project presentation</div>
+    <h1>Underwater<br>Visual Odometry</h1>
+    <p class="cover-sub">Estimating an underwater robot's trajectory from its camera and onboard sensors: <b>CNN-LSTM</b> vs <b style="white-space:nowrap">visual-inertial EKF</b></p>
+    <div class="cover-team-label">Team</div>
+    <div class="cover-team">
+      <div>Janhavi Singh<i>ED26M019</i></div>
+      <div>Bhukya Kalyan Nayak<i>ED26M016</i></div>
+      <div>Dokku Naga Vamshi<i>ED26M017</i></div>
+      <div>Gorla Uday Kiran<i>ED26M018</i></div>
+    </div>
+  </div>
+  <div class="cover-img"></div>
+</section>
+
+<!-- 2 PS + approaches -->
+<section class="s">
+  <div class="kick">Problem statement</div>
+  <h2>Where did the robot go? Estimate its path without GPS</h2>
+  <div class="cols" style="flex:0 0 auto;margin-bottom:22px">
+    <div><ul>
+      <li>Underwater there is <b>no GPS</b>: a robot must work out its own motion.</li>
+      <li>Between frames 0.25 s apart it moves about <b>4 cm</b> and turns about <b>2°</b>; chaining hundreds of such steps gives the path.</li>
+    </ul></div>
+    <div><ul>
+      <li>Hard conditions: <b>haze, low texture, glare</b>, a single downward camera.</li>
+      <li>Goal: estimate the trajectory and compare it with the ground truth (COLMAP), which is used <b>only for scoring</b>.</li>
+    </ul></div>
+  </div>
+  <div class="cols">
+    <div class="card"><h3>Approach 1 · CNN-LSTM (learned, camera only)</h3>
+      <p>A neural network looks at consecutive frames and predicts each step's motion (3 translations + 3 rotations). Trained on 5 sequences, tested once on 2 unseen ones.</p></div>
+    <div class="card"><h3>Approach 2 · Visual-inertial EKF (no learning)</h3>
+      <p>A Kalman filter combines classical image matching, the gyroscope/accelerometer and the pressure sensor. Same 2 test sequences; no CNN-LSTM, no ground truth as input.</p></div>
+  </div>
+  <div class="num">2</div>
+</section>
+
+<!-- 3 dataset -->
+<section class="s">
+  <div class="kick">Dataset</div>
+  <h2>AQUALOC Harbor: 7 sequences, ~25 minutes underwater</h2>
+  <div class="cols" style="flex:0 0 auto;margin-bottom:22px">
+    <div class="card"><div class="big">30,260</div><div class="bigl">grayscale camera frames, 640×512, 20 per second, fisheye lens, looking down</div></div>
+    <div class="card"><div class="big">200 Hz</div><div class="bigl">IMU (gyroscope + accelerometer); plus pressure (depth) and magnetometer</div></div>
+    <div class="card"><div class="big">5,942</div><div class="bigl">labelled motion steps from COLMAP ground-truth poses (every 5th frame)</div></div>
+  </div>
+  <table style="font-size:17px">
+    <tr><th>Role</th><th>Sequences</th><th>Use</th></tr>
+    <tr><td><b>Development</b></td><td>1, 2, 4, 5, 7</td><td>Training and all design decisions (cross-validation: train on 4, check on the 5th)</td></tr>
+    <tr><td><b>Test</b></td><td>3, 6</td><td>Untouched until one final run of each approach</td></tr>
+    <tr><td><b>Checks before use</b></td><td>all</td><td>Pose format proven from images (0.39°); 7 tracking gaps split out; metric scale confirmed with pressure; lens distortion removed and verified</td></tr>
+  </table>
+  <div class="num">3</div>
+</section>
+
+<!-- 4 A1 pipeline -->
+<section class="s">
+  <div class="kick">Approach 1 · CNN-LSTM</div>
+  <h2>From raw video to a trained model</h2>
+  <div class="flow">
+    <div class="b"><b>Clean labels</b>gaps split, scale checked, relative steps</div><div class="a">→</div>
+    <div class="b"><b>Prepare images</b>undistort, 320×256, haze/glare flagged (kept)</div><div class="a">→</div>
+    <div class="b"><b>Windows</b>11 frames = 10 steps, 1,170 windows</div><div class="a">→</div>
+    <div class="b"><b>Train</b>leave-one-sequence-out, 5 folds, 30 epochs</div><div class="a">→</div>
+    <div class="b"><b>Gate</b>beat "average step" baseline in ≥ 4 of 5 folds</div>
+  </div>
+  <div class="cols">
+    <div><ul>
+      <li><b>Design measured, not guessed:</b> images move ~9 px between frames, so the matching range is ±48 px at 1/4 resolution.</li>
+      <li><b>Pretrained features:</b> ResNet-18 (ImageNet), first layers frozen.</li>
+    </ul></div>
+    <div><ul>
+      <li><b>Constraints:</b> free, one MacBook Air, 48 hours: about 15.5 h of training in total.</li>
+      <li><b>Rules fixed before results:</b> the gate, the epoch count and the scoring were written down in advance.</li>
+    </ul></div>
+  </div>
+  <div class="num">4</div>
+</section>
+
+<!-- 5 A1 model -->
+<section class="s">
+  <div class="kick">Approach 1 · model</div>
+  <h2>First model memorised the scenes; the second sees only motion</h2>
+  <div class="cols" style="flex:0 0 auto">
+    <div class="card"><h3>Model 1 · correlation features <span class="bad">gate failed (1 / 5)</span></h3>
+      <p>Training loss fell 1.0 → 0.46, but on unseen sequences it was no better than predicting the average step. With 4 training sequences it learned what places look like, not how motion looks.</p></div>
+    <div class="card"><h3>Model 2 · displacement field <span class="ok">gate passed (4 / 5)</span></h3>
+      <p>A fixed (not learned) step measures how far each image region moved; the network only sees that motion, so it cannot memorise places.</p></div>
+  </div>
+  <div class="flow" style="margin-top:26px">
+    <div class="b"><b>Two frames</b>grayscale</div><div class="a">→</div>
+    <div class="b"><b>ResNet-18</b>frozen features</div><div class="a">→</div>
+    <div class="b fixed"><b>Displacement field</b>best match per cell<br><i>no learning</i></div><div class="a">→</div>
+    <div class="b"><b>CNN head</b>learned</div><div class="a">→</div>
+    <div class="b"><b>2-layer LSTM</b>recent steps</div><div class="a">→</div>
+    <div class="b"><b>Step</b>3 translations + 3 rotations</div>
+  </div>
+  <div class="num">5</div>
+</section>
+
+<!-- 6 A1 results -->
+<section class="s">
+  <div class="kick">Approach 1 · results</div>
+  <h2>Clearly better than the baseline, on development and test data</h2>
+  <div class="cols">
+    <div>
+      <p style="font-size:17px;color:var(--mute);margin:0 0 6px">Cross-validation (development sequences), model 2</p>
+      <table style="font-size:16px">
+        <tr><th>Held out</th><th>Translation, cm<br>model / baseline</th><th>Rotation, °<br>model / baseline</th></tr>
+        <tr><td>seq01</td><td class="n">2.77 / 2.56</td><td class="n">0.65 / 1.63</td></tr>
+        <tr><td>seq02</td><td class="n"><b>2.07</b> / 3.70</td><td class="n"><b>0.84</b> / 2.30</td></tr>
+        <tr><td>seq04</td><td class="n"><b>2.28</b> / 5.52</td><td class="n"><b>1.04</b> / 2.45</td></tr>
+        <tr><td>seq05</td><td class="n"><b>1.36</b> / 3.05</td><td class="n"><b>0.94</b> / 2.00</td></tr>
+        <tr><td>seq07</td><td class="n"><b>2.19</b> / 4.45</td><td class="n"><b>1.35</b> / 2.54</td></tr>
+      </table>
+    </div>
+    <div>
+      <p style="font-size:17px;color:var(--mute);margin:0 0 6px">Final test, run once (trained on 1, 2, 4, 5, 7)</p>
+      <table style="font-size:16px">
+        <tr><th>Per step</th><th>seq03<br>model / base</th><th>seq06<br>model / base</th></tr>
+        <tr><td>Translation error</td><td class="n ok">1.30 / 2.78 cm</td><td class="n ok">1.42 / 2.38 cm</td></tr>
+        <tr><td>Rotation error</td><td class="n ok">0.74 / 2.01°</td><td class="n ok">0.71 / 2.22°</td></tr>
+        <tr><td>Direction error</td><td class="n ok">15.6 / 68.1°</td><td class="n ok">15.4 / 51.2°</td></tr>
+        <tr><td>Step length true / pred</td><td class="n mid">2.24 / 2.97 cm</td><td class="n mid">2.31 / 3.20 cm</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="callout">Per step, the model halves the baseline's error and cuts rotation error by about two-thirds. Baseline = always predict the average training step.</div>
+  <div class="num">6</div>
+</section>
+
+<!-- 7 A1 trajectories -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Approach 1 · trajectories</div>
+  <h2 style="margin-bottom:8px">But chained into a path, it ends 8–17 m away</h2>
+  <div class="imgwrap"><img src="figures/trajectory_grid_deck.png"></div>
+  <div class="foot">Top view, every path from the same start and heading, no alignment. Dashed: ground truth; blue: CNN-LSTM. Test sequences in red.</div>
+  <div class="num">7</div>
+</section>
+
+<!-- 8 A1 xyz -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Approach 1 · position over time</div>
+  <h2 style="margin-bottom:8px">x, y, z against time: close at first, then drifting</h2>
+  <div class="imgwrap"><img src="figures/xyz_time_test.png"></div>
+  <div class="foot">Test sequences 3 and 6. The model follows the truth for the first 15–100 s, then drifts; z (roughly depth) drifts by up to 3 m.</div>
+  <div class="num">8</div>
+</section>
+
+<!-- 9 why -->
+<section class="s">
+  <div class="kick">Approach 1 · why the results are the way they are</div>
+  <h2>Good steps, poor path: small rotation errors add up</h2>
+  <table style="font-size:17px">
+    <tr><th>End-point error, same start</th><th>seq01</th><th>seq02</th><th>seq04</th><th>seq05</th><th>seq07</th><th>seq03</th><th>seq06</th></tr>
+    <tr><td>Model as it is</td><td class="n">9.4</td><td class="n">16.8</td><td class="n">7.9</td><td class="n">12.5</td><td class="n">13.6</td><td class="n">7.8</td><td class="n">8.0</td></tr>
+    <tr><td><b>…with true rotations</b></td><td class="n">12.1</td><td class="n ok">5.0</td><td class="n ok">1.4</td><td class="n ok">0.9</td><td class="n ok">2.5</td><td class="n ok">2.1</td><td class="n ok">1.8</td></tr>
+    <tr><td>…with true step lengths</td><td class="n">14.1</td><td class="n">17.6</td><td class="n">8.3</td><td class="n">12.3</td><td class="n">15.2</td><td class="n">5.8</td><td class="n">5.4</td></tr>
+    <tr><td>Heading error at the end</td><td class="n">60°</td><td class="n">105°</td><td class="n">95°</td><td class="n">143°</td><td class="n">52°</td><td class="n">163°</td><td class="n">173°</td></tr>
+  </table>
+  <div class="cols" style="margin-top:20px">
+    <div class="card"><h3>1 · Heading drift (main cause)</h3><p>0.7° error per step, chained over 500–1,000 steps with nothing to correct it, so every later step points the wrong way. True rotations cut the error 3–15×.</p></div>
+    <div class="card"><h3>2 · Distance from one camera</h3><p>A single camera can't measure distance; the model learns it from training speeds. Test robot is ~2× slower, so steps are ~35% too long.</p></div>
+    <div class="card"><h3>3 · Little, hard data</h3><p>Only 4–5 training sequences, hazy water; seq01 (most haze) fails on step length.</p></div>
+  </div>
+  <div class="num">9</div>
+</section>
+
+<!-- 10 A2 method -->
+<section class="s">
+  <div class="kick">Approach 2 · visual-inertial EKF</div>
+  <h2>Let each sensor do what it is good at</h2>
+  <div class="flow">
+    <div class="b"><b>Images</b>CLAHE + SIFT + essential matrix (classical)</div><div class="a">→</div>
+    <div class="b"><b>Direction of travel</b>and rotation between frames</div><div class="a">→</div>
+    <div class="b fixed"><b>Extended Kalman filter</b>15 states: position, velocity, attitude, sensor biases</div><div class="a">←</div>
+    <div class="b"><b>IMU 200 Hz</b>gyroscope, accelerometer</div><div class="a">←</div>
+    <div class="b"><b>Pressure</b>depth</div>
+  </div>
+  <div class="cols">
+    <div><ul>
+      <li><b>Gyroscope</b> gives precise rotation; the <b>image rotations correct its slow bias</b>, which removes heading drift.</li>
+      <li><b>Images</b> give the direction of travel (92% of steps matched on the test sequences); outliers rejected by a gate.</li>
+      <li><b>Pressure</b> gives depth directly.</li>
+    </ul></div>
+    <div><ul>
+      <li><b>Distance:</b> no sensor here measures it, so it comes from a typical-speed assumption (0.12 m/s).</li>
+      <li><b>Magnetometer</b> switched off: harbour metal distorts it.</li>
+      <li>All settings fixed on the development sequences; <b>run once</b> on 3 and 6. Ground truth only for scoring.</li>
+    </ul></div>
+  </div>
+  <div class="num">10</div>
+</section>
+
+<!-- 11 A2 paths -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Approach 2 · results</div>
+  <h2 style="margin-bottom:8px">Heading stays right: the EKF ends 1–3 m off</h2>
+  <div class="imgwrap"><img src="figures/ekf_vio_paths_test.png"></div>
+  <div class="foot">Left: top view, same start. Middle: distance from the true position over time. Right: z against time. Purple: EKF; blue: CNN-LSTM; dashed: ground truth.</div>
+  <div class="num">11</div>
+</section>
+
+<!-- 12 A2 xyz -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Approach 2 · position over time</div>
+  <h2 style="margin-bottom:8px">x, y, z against time: EKF vs CNN-LSTM vs ground truth</h2>
+  <div class="imgwrap"><img src="figures/ekf_xyz_time_test.png"></div>
+  <div class="foot">seq06: the EKF follows all three axes. seq03: x drifts after ~200 s. Overshooting peaks show the distance overestimate (~1.4×).</div>
+  <div class="num">12</div>
+</section>
+
+<!-- 13 comparison -->
+<section class="s">
+  <div class="kick">Comparison · test sequences 3 and 6</div>
+  <h2>The EKF wins on the path; the CNN-LSTM per step</h2>
+  <table style="font-size:18px">
+    <tr><th>Measure (seq03 / seq06)</th><th>Approach 1 · CNN-LSTM</th><th>Approach 2 · visual-inertial EKF</th></tr>
+    <tr><td>Translation error per step</td><td class="n ok">1.30 / 1.42 cm</td><td class="n">1.46 / 1.75 cm</td></tr>
+    <tr><td>Rotation error per step</td><td class="n">0.74 / 0.71°</td><td class="n ok">0.15 / 0.19°</td></tr>
+    <tr><td>Heading error at the end</td><td class="n">163 / 173°</td><td class="n ok">3 / 5°</td></tr>
+    <tr><td>End-point error (same start)</td><td class="n">7.81 / 7.98 m</td><td class="n ok">2.75 / 0.98 m</td></tr>
+    <tr><td>Path error, RMSE (same start)</td><td class="n">2.99 / 4.72 m</td><td class="n ok">1.67 / 0.64 m</td></tr>
+    <tr><td>z (≈ depth) error, RMSE</td><td class="n">1.41 / 0.55 m</td><td class="n ok">0.29 / 0.08 m</td></tr>
+    <tr><td>Path length vs true</td><td class="n mid">1.33 / 1.38×</td><td class="n mid">1.41 / 1.45×</td></tr>
+    <tr><td>Uses</td><td>camera only, learned</td><td>camera + IMU + pressure, no learning</td></tr>
+  </table>
+  <div class="callout">Both get distance wrong in the same way (~1.4× too long): neither has a sensor that measures it. The EKF's advantage is rotation and depth, which keep the path on course.</div>
+  <div class="num">13</div>
+</section>
+
+<!-- 14 conclusions -->
+<section class="s">
+  <div class="kick">Conclusions</div>
+  <h2>What we learned and what comes next</h2>
+  <div class="cols">
+    <div class="card"><h3>Findings</h3><ul>
+      <li>A CNN-LSTM can learn real motion from underwater images: about half the baseline's error per step.</li>
+      <li>Its paths drift mainly because rotation errors add up, not because of step size.</li>
+      <li>A gyroscope corrected by images fixes heading: end error 1–3 m instead of ~8 m.</li>
+      <li>Distance remains the weak point of both: one camera cannot measure it.</li>
+    </ul></div>
+    <div class="card"><h3>Next steps</h3><ul>
+      <li>A sensor that measures distance: stereo camera, Doppler velocity log (DVL) or known altitude.</li>
+      <li>Combine the two: CNN-LSTM step length + EKF rotation and depth.</li>
+      <li>Train with more speed variety and more data; repeat with several seeds.</li>
+      <li>Test on new, untouched sequences.</li>
+    </ul></div>
+  </div>
+  <div class="num">14</div>
+</section>
+
+<!-- 15 thanks -->
+<section class="s title">
+  <div class="kick">Thank you</div>
+  <h1 style="font-size:52px">Questions?</h1>
+  <p>Approach 1 · CNN-LSTM: learned motion from images, ~8 m drift from heading errors.</p>
+  <p>Approach 2 · Visual-inertial EKF: images + IMU + pressure, 1–3 m end error.</p>
+</section>
+
+</body></html>
