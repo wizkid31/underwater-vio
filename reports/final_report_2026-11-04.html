@@ -29,7 +29,7 @@
 <ul>
 <li><b>Goal:</b> predict the underwater robot's motion, and so its trajectory, from its camera images alone, with a CNN-LSTM.</li>
 <li><b>Result on the untouched test sequences (seq03, seq06):</b> the final model <span class="ok">clearly beats the reference</span> (always predicting the average step). Per-step translation error is <b>1.30 / 1.42 cm vs 2.78 / 2.38 cm</b>, rotation error <b>0.74° / 0.71° vs 2.01° / 2.22°</b>, and raw trajectory error <b>2.09 / 2.33 m vs 7.10 / 3.39 m</b>.</li>
-<li><b>Main weakness:</b> step <i>size</i>. On the test sequences the robot moves about half as fast as in training, and the model overestimates its steps by about 35%. Directions and rotations are good; distances drift.</li>
+<li><b>Main weakness: heading drift.</b> Each step's rotation error is small (about 0.7&deg;), but nothing corrects it, so it adds up: by the end of the test sequences the estimated heading is 160&ndash;170&deg; off and the path bends away. A diagnostic added on 5 November shows rotation, not step size, causes most of the trajectory error (section 4). The step size is also biased (about 35% too long on the test), which matters less for the path.</li>
 <li><b>How we got here:</b> the first model (learned correlation features) memorised the training scenes and failed the agreed gate. A second model that sees only <i>how far image regions moved</i> passed it (4 of 5 folds) and became the final model.</li>
 <li><b>Honesty notes:</b> one training run per setting (no repeat runs); the second model was chosen after seeing development results; the test sequences contain no hazy or glare frames, so they are easier than parts of the development data.</li>
 </ul>
@@ -92,21 +92,40 @@
 <tr><td>Scale-aligned trajectory error</td><td class="n"><b>1.45 m</b></td><td class="n">1.68 m</td><td class="n"><b>0.98 m</b></td><td class="n">1.11 m</td></tr>
 <tr><td>Mean step: true / predicted</td><td class="n" colspan="2">2.24 cm / 2.97 cm (best scale fit 0.68, interval 0.65–0.72)</td><td class="n" colspan="2">2.31 cm / 3.20 cm (best scale fit 0.67, interval 0.61–0.74)</td></tr>
 </table>
-<img src="figures/test_trajectories.png" alt="Top view of ground truth, model and reference trajectories on seq03 and seq06">
-<p class="small">Top view. Each predicted path is rotated and shifted (not scaled) to best fit the ground truth. The reference's constant average step bends into a long arc; the model follows the turns but covers too much distance.</p>
+<img src="figures/test_trajectories.png" alt="Top view of ground truth and model trajectories on seq03 and seq06">
+<p class="small">Top view, start-anchored: both paths begin at the same point and heading and are not aligned afterwards, so the plot shows drift as it builds up during navigation. From the shared start the model ends 7.8 m (seq03) and 8.0 m (seq06) from the true end point (the average-motion reference, not drawn, ends 24.7 m and 13.0 m away). The trajectory errors in the table above use the standard whole-path rigid alignment instead, which gives smaller numbers.</p>
 
 <h3>Reading the test result</h3>
 <ul>
 <li><b>The model has learned motion from images, and it transfers.</b> Translation and rotation errors are roughly halved or better against the reference on both unseen sequences, with intervals well clear of it. The direction of travel is usually right (median 15°, against 51–68° for the reference).</li>
-<li><b>Step size is the weak point.</b> The robot moves about 2.2–2.3 cm per step in seq03 and seq06, about half the development average (3.9–5.7 cm). The model predicts about 3.0–3.2 cm: it moves towards the true speed but is pulled towards the speeds it was trained on. That overestimate is what makes the trajectory drift; once scale is corrected, its trajectory error is only modestly better than the reference's.</li>
+<li><b>Step size is biased.</b> The robot moves about 2.2–2.3 cm per step in seq03 and seq06, about half the development average (3.9–5.7 cm). The model predicts about 3.0–3.2 cm: it moves towards the true speed but is pulled towards the speeds it was trained on.</li>
+<li><b>But heading drift is what ruins the trajectory</b> (diagnostic added 5 November, below). Small per-step rotation errors accumulate with nothing to correct them, so the estimated heading ends up far off and every later step points the wrong way.</li>
 <li><b>Scale-aligned error flatters the reference.</b> Scale alignment can shrink the reference's arc towards the cloud of true positions, so the small gap in that row understates the model's advantage. The raw figures are the fairer comparison.</li>
 <li><b>Easier conditions.</b> seq03 and seq06 contain no frames flagged for low texture or glare (the development sequences have 3–9%), so this test does not show how the model copes with poor images.</li>
 </ul>
 
+<h3>What causes the trajectory error (diagnostic, added 5 November)</h3>
+<p>Each path was rebuilt from the model's predictions with one part replaced by the true values. All paths start from the true start, with no alignment, on the longest gap-free segment. Values are end-point errors. This uses the existing predictions only; nothing in the model was changed.</p>
+<table>
+<tr><th>Sequence</th><th>Model as is</th><th>With true rotations</th><th>With true step sizes</th><th>Heading error at the end</th></tr>
+<tr><td>seq01</td><td class="n">9.4 m</td><td class="n">12.1 m</td><td class="n">14.1 m</td><td class="n">60&deg;</td></tr>
+<tr><td>seq02</td><td class="n">16.8 m</td><td class="n"><b>5.0 m</b></td><td class="n">17.6 m</td><td class="n">105&deg;</td></tr>
+<tr><td>seq04</td><td class="n">7.9 m</td><td class="n"><b>1.4 m</b></td><td class="n">8.3 m</td><td class="n">95&deg;</td></tr>
+<tr><td>seq05</td><td class="n">12.5 m</td><td class="n"><b>0.9 m</b></td><td class="n">12.3 m</td><td class="n">143&deg;</td></tr>
+<tr><td>seq07</td><td class="n">13.6 m</td><td class="n"><b>2.5 m</b></td><td class="n">15.2 m</td><td class="n">52&deg;</td></tr>
+<tr><td>seq03 (test)</td><td class="n">7.8 m</td><td class="n"><b>2.1 m</b></td><td class="n">5.8 m</td><td class="n">163&deg;</td></tr>
+<tr><td>seq06 (test)</td><td class="n">8.0 m</td><td class="n"><b>1.8 m</b></td><td class="n">5.4 m</td><td class="n">173&deg;</td></tr>
+</table>
+<p>With the true rotations the end-point error falls 3&ndash;15&times; in 6 of 7 sequences; with the true step sizes it barely changes. <b>Accumulated rotation error is the main cause of the trajectory drift.</b> seq01 is the exception: its step lengths and directions are the problem there (steps about 37% too short, the most haze, and the unresolved scale question).</p>
+
+<img src="figures/xyz_time_test.png" alt="x, y and z against time for seq03 and seq06">
+<p class="small">Position against time, start-anchored as above. Axes are those of the first camera; it looks down, so z is roughly the depth direction. The model tracks the ground truth closely for the first 15&ndash;100 s (depending on the sequence and axis), then drifts away as the heading error builds up. The large z drift on some sequences is tilt error turning horizontal motion into apparent vertical motion; pressure would fix this directly.</p>
+
 <h2 class="pb">5. Limitations</h2>
 <table>
 <tr><th>Limitation</th><th>Effect</th></tr>
-<tr><td>Step size biased towards the training speeds</td><td>Trajectories drift when the robot moves faster or slower than in training (test: about 35% too long; seq01: about 37% too short)</td></tr>
+<tr><td>Heading drift (accumulated rotation error)</td><td>The main cause of trajectory error: the estimated heading ends 52&ndash;173&deg; off, so later steps point the wrong way</td></tr>
+<tr><td>Step size biased towards the training speeds</td><td>Steps too long or short when the robot moves faster or slower than in training (test: about 35% too long; seq01: about 37% too short). Matters less for the path than heading</td></tr>
 <tr><td>One training run per setting</td><td>Run-to-run variation is unknown; small differences between folds should not be over-read</td></tr>
 <tr><td>Final model chosen after seeing development results</td><td>Cross-validation scores are somewhat optimistic; the test result is unaffected because the test was run once at the end</td></tr>
 <tr><td>seq01 scale question unresolved</td><td>A 20% label scale difference in one training sequence could bias the learned step size</td></tr>
@@ -116,9 +135,9 @@
 
 <h2>6. Recommended next steps</h2>
 <ol>
-<li><b>Fix the scale with other sensors:</b> combine the model's output with the IMU and the pressure sensor in a Kalman filter (the model as a velocity measurement). Pressure fixes depth outright, and the IMU constrains speed between frames. Estimated 8–12 hours. Tune on development sequences only and report it separately from the camera-only result.</li>
+<li><b>Fix heading and scale with other sensors:</b> combine the model's output with the IMU and the pressure sensor in a Kalman filter (the model as a velocity measurement). The gyroscope measures rotation precisely over short times and gravity anchors tilt, which targets the main weakness; pressure fixes depth outright. Estimated 8–12 hours. Tune on development sequences only and report it separately from the camera-only result.</li>
 <li><b>Repeat runs:</b> 2–3 seeds per fold to measure run-to-run noise.</li>
-<li><b>Speed variety in training:</b> resample training windows with skipped frames (2× or 3× speed) so the model sees a wider range of step sizes. This targets the main weakness directly.</li>
+<li><b>Speed variety in training:</b> resample training windows with skipped frames (2× or 3× speed) so the model sees a wider range of step sizes. This targets the step-size bias.</li>
 <li><b>Resolve seq01's scale:</b> find the board's true size, or test the effect of excluding or rescaling seq01, on development data only.</li>
 <li><b>The dropped comparisons</b> (CLAHE contrast enhancement, time-reversal augmentation) on the final model.</li>
 </ol>

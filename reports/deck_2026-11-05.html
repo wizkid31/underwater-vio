@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Underwater VO Deck</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  :root { --ink:#16222e; --mute:#5b6470; --blue:#2a6f97; --deep:#12344d; --line:#d5dde5; --soft:#f3f7fa; --red:#c1121f; --green:#2d6a4f; --amber:#b06a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); background:#fff; }
+  .s { width:1280px; height:720px; padding:56px 72px 48px; position:relative; page-break-after: always; overflow:hidden; display:flex; flex-direction:column; }
+  .s:last-child { page-break-after: auto; }
+  .kick { font-size:15px; letter-spacing:.12em; text-transform:uppercase; color:var(--blue); font-weight:700; margin-bottom:8px; }
+  h1 { font-size:46px; line-height:1.1; margin:0 0 14px; color:var(--deep); }
+  h2 { font-size:34px; line-height:1.15; margin:0 0 22px; color:var(--deep); }
+  p, li { font-size:21px; line-height:1.42; }
+  ul { margin:0; padding-left:24px; } li { margin:0 0 10px; }
+  .num { position:absolute; right:40px; bottom:24px; font-size:13px; color:var(--mute); }
+  .foot { position:absolute; left:72px; bottom:24px; font-size:13px; color:var(--mute); }
+  .cols { display:flex; gap:40px; flex:1; min-height:0; align-items:flex-start; }
+  .cols > .imgwrap { align-self:stretch; }
+  .cols > div { flex:1; min-width:0; }
+  .card { background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:18px 22px; }
+  .card h3 { margin:0 0 8px; font-size:20px; color:var(--deep); }
+  .card p, .card li { font-size:18px; }
+  .big { font-size:54px; font-weight:800; color:var(--blue); line-height:1; }
+  .bigl { font-size:16px; color:var(--mute); margin-top:6px; }
+  table { border-collapse:collapse; width:100%; font-size:18px; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; }
+  th { color:var(--mute); font-weight:600; font-size:15px; text-transform:uppercase; letter-spacing:.04em; }
+  td.n { text-align:right; font-variant-numeric: tabular-nums; }
+  .ok { color:var(--green); font-weight:700; } .bad { color:var(--red); font-weight:700; } .mid { color:var(--amber); font-weight:700; }
+  .imgwrap { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+  .imgwrap img { max-width:100%; max-height:100%; object-fit:contain; }
+  .title { background: linear-gradient(135deg, #0d2a3d 0%, #1d5677 100%); color:#fff; justify-content:center; }
+  .title h1 { color:#fff; font-size:58px; }
+  .title p { color:#cfe2ee; font-size:24px; }
+  .title .kick { color:#9fd0ea; }
+  .flow { display:flex; align-items:stretch; gap:14px; margin:6px 0 24px; }
+  .flow .b { flex:1; background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:14px; font-size:17px; text-align:center; }
+  .flow .b b { display:block; font-size:18px; color:var(--deep); margin-bottom:4px; }
+  .flow .b.fixed { border:2px dashed var(--blue); }
+  .flow .a { align-self:center; font-size:26px; color:var(--mute); }
+  .callout { border-left:6px solid var(--blue); background:var(--soft); padding:14px 20px; font-size:20px; margin-top:auto; }
+  .callout.red { border-left-color:var(--red); background:#fdf4f4; }
+</style></head><body>
+
+<!-- 1 -->
+<section class="s title">
+  <div class="kick">AQUALOC Harbor · camera only</div>
+  <h1>Underwater Visual Odometry<br>with a CNN-LSTM</h1>
+  <p>Estimating an underwater robot's motion from its camera alone:<br>what we built, what went wrong, and what the results really show</p>
+  <p style="font-size:18px;margin-top:40px">Project review · November 2026</p>
+</section>
+
+<!-- 2 -->
+<section class="s">
+  <div class="kick">The goal</div>
+  <h2>Predict the robot's path from its downward-looking camera</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li>Between two labelled frames (0.25 s apart) the robot moves <b>about 4 cm</b> and turns <b>about 2°</b>.</li>
+        <li>The model looks at a short run of frames and predicts each step: 3 translations and 3 rotations.</li>
+        <li>Chaining the steps reconstructs the trajectory.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Rules we set ourselves</h3>
+      <ul>
+        <li><b>Images only:</b> IMU and pressure are not model inputs.</li>
+        <li>Pressure used <b>once</b>, only to check the ground truth.</li>
+        <li>Original files never modified; ground truth <b>never rescaled</b>.</li>
+        <li>Test sequences <b>untouched</b> until one final run.</li>
+        <li>Free, on one Mac, in <b>48 hours</b>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="num">2</div>
+</section>
+
+<!-- 3 -->
+<section class="s">
+  <div class="kick">The data</div>
+  <h2>7 harbour sequences, about 25 minutes of video</h2>
+  <div class="cols" style="flex:0 0 auto;margin-bottom:28px">
+    <div class="card"><div class="big">30,260</div><div class="bigl">grayscale frames, 640×512, 20 per second, fisheye lens</div></div>
+    <div class="card"><div class="big">5,942</div><div class="bigl">labelled motion steps (COLMAP poses, every 5th frame) after cleaning</div></div>
+    <div class="card"><div class="big">9 px</div><div class="bigl">median image shift between labelled frames</div></div>
+  </div>
+  <table>
+    <tr><th>Role</th><th>Sequences</th><th>How they were used</th></tr>
+    <tr><td><b>Development</b></td><td>1, 2, 4, 5, 7</td><td>Cross-validation: train on 4, evaluate on the 5th, rotate. All decisions made here.</td></tr>
+    <tr><td><b>Test</b></td><td>3, 6</td><td>Processed with the same code, never looked at, evaluated <b>once</b> at the end.</td></tr>
+  </table>
+  <div class="num">3</div>
+</section>
+
+<!-- 4 -->
+<section class="s">
+  <div class="kick">Stage 1</div>
+  <h2>Check the ground truth before trusting it</h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Pose format proven from images</h3>
+      <p>The pose files can be read 6 ways. We measured motion from 280 image pairs and compared.</p>
+      <p><b>Camera-to-world, xyzw: 0.39°</b> error. Every other reading: 8.5–11.6°.</p>
+    </div>
+    <div class="card">
+      <h3>Gaps handled</h3>
+      <p>COLMAP lost track in 7 places (up to 280 frames).</p>
+      <p>Sequences are split there; <b>no sample crosses a gap</b>.</p>
+    </div>
+    <div class="card">
+      <h3>Scale checked three ways</h3>
+      <p>Pressure depth: slope <b>1.00–1.11</b> (metric). No stretching between axes.</p>
+      <p class="mid" style="font-size:17px">Open: a calibration board looks ~20% larger in seq01. Kept unchanged and documented.</p>
+    </div>
+  </div>
+  <div class="num">4</div>
+</section>
+
+<!-- 5 -->
+<section class="s">
+  <div class="kick">Stage 2</div>
+  <h2>Prepare the images, keep the hard ones</h2>
+  <div class="cols">
+    <div style="flex:0 0 400px">
+      <ul>
+        <li>Fisheye distortion removed, resized to 320×256.</li>
+        <li>Checked: corrected images match the ground truth as well as the originals (0.31° vs 0.36°).</li>
+        <li>Haze and glare <b>flagged, not removed</b>: the model must work in haze.</li>
+        <li>1,170 windows of 11 frames (10 steps).</li>
+      </ul>
+    </div>
+    <div class="imgwrap"><img src="figures/geometry_before_after.png"></div>
+  </div>
+  <div class="foot">Left of each pair: raw fisheye. Right: what the model sees.</div>
+  <div class="num">5</div>
+</section>
+
+<!-- 6 -->
+<section class="s">
+  <div class="kick">Design from measurements, not guesses</div>
+  <h2>Every design choice was measured first</h2>
+  <table>
+    <tr><th>Question</th><th>Measured</th><th>Decision</th></tr>
+    <tr><td>How far does the image move?</td><td>Median 9 px (my guess of 3–6 px was wrong); 0.7% of pairs beyond 48 px</td><td>Search range ±48 px</td></tr>
+    <tr><td>Which resolution to match at?</td><td>1/4 resolution is 2–2.5× more precise than 1/8 (0.3 px, 0.1°)</td><td>Match at 1/4 resolution</td></tr>
+    <tr><td>Which pretrained network?</td><td>ResNet-18 (ImageNet), checksum verified, first layers frozen</td><td>Reuse its features</td></tr>
+    <tr><td>How do we know it learned anything?</td><td>Reference: "always predict the average step"</td><td><b>Gate:</b> beat it on translation and rotation in ≥ 4 of 5 folds</td></tr>
+  </table>
+  <div class="callout">All evaluation rules, the gate and the epoch count were written down <b>before</b> any results were seen.</div>
+  <div class="num">6</div>
+</section>
+
+<!-- 7 -->
+<section class="s">
+  <div class="kick">Constraints</div>
+  <h2>A 100-hour plan squeezed into 48 hours on a laptop</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li>Full plan: 21 runs, <b>67–106 hours</b>. Available: 48 hours, no money, a fanless MacBook Air.</li>
+        <li>Cloud GPUs costed and declined.</li>
+        <li>Solution: a <b>priority queue</b> that runs the most important experiments first.</li>
+        <li>A deadline guard skips any run that would eat the <b>6-hour reserve</b> for the final test.</li>
+        <li>The final test needs an explicit flag, so it can't run by accident.</li>
+      </ul>
+    </div>
+    <div class="card" style="flex:0 0 400px">
+      <h3>Total training actually run</h3>
+      <div class="big">≈ 15.5 h</div>
+      <div class="bigl">13 runs on the Mac's GPU; epochs slowed from 154 s to ~260 s as the fanless Mac heated up</div>
+    </div>
+  </div>
+  <div class="num">7</div>
+</section>
+
+<!-- 8 -->
+<section class="s">
+  <div class="kick">Model 1 · correlation model</div>
+  <h2>The first model memorised the scenes</h2>
+  <div class="cols">
+    <div style="flex:0 0 430px">
+      <ul>
+        <li>ResNet features of two frames, compared by correlation; a CNN head and an LSTM predict the step.</li>
+        <li>Training loss fell 1.0 → 0.46 …</li>
+        <li>… but on unseen sequences it was <b>no better than predicting the average step</b>.</li>
+        <li>Passed the gate in <span class="bad">1 of 5 folds</span>. Gate failed.</li>
+      </ul>
+      <div class="callout red" style="margin-top:18px;font-size:18px">With only 4 training sequences, it learned what each place looks like, not how motion looks.</div>
+    </div>
+    <div class="imgwrap"><img src="figures/pilot_curves.png"></div>
+  </div>
+  <div class="num">8</div>
+</section>
+
+<!-- 9 -->
+<section class="s">
+  <div class="kick">Model 2 · displacement field</div>
+  <h2>Fix: let the network see only how things moved</h2>
+  <div class="flow">
+    <div class="b"><b>Two frames</b>320×256 grayscale</div><div class="a">→</div>
+    <div class="b"><b>ResNet-18 features</b>frozen, 1/4 resolution</div><div class="a">→</div>
+    <div class="b fixed"><b>Displacement field</b>best match per cell + parabola fit<br><i>no learning</i></div><div class="a">→</div>
+    <div class="b"><b>CNN head</b>learned</div><div class="a">→</div>
+    <div class="b"><b>2-layer LSTM</b>uses recent steps</div><div class="a">→</div>
+    <div class="b"><b>Step</b>3 translations + 3 rotations</div>
+  </div>
+  <div class="cols">
+    <div><ul>
+      <li>The head never sees what the scene <i>looks like</i>, so it can't memorise places.</li>
+      <li>Geometry we already know is built in instead of learned from scarce data.</li>
+    </ul></div>
+    <div><ul>
+      <li>Same folds, epochs and gate as model 1.</li>
+      <li>Honesty note: chosen after seeing development results, so its cross-validation scores are slightly optimistic.</li>
+    </ul></div>
+  </div>
+  <div class="num">9</div>
+</section>
+
+<!-- 10 -->
+<section class="s">
+  <div class="kick">Cross-validation · development sequences</div>
+  <h2>Model 2 passed the gate in 4 of 5 folds</h2>
+  <table>
+    <tr><th>Held-out</th><th>Translation, cm<br>model 2 / model 1 / ref</th><th>Rotation, °<br>model 2 / model 1 / ref</th><th>Step-size ratio</th><th>Gate</th></tr>
+    <tr><td>seq01</td><td class="n">2.77 / 2.59 / 2.56</td><td class="n"><b>0.65</b> / 1.62 / 1.63</td><td class="n">1.58</td><td class="bad">no</td></tr>
+    <tr><td>seq02</td><td class="n"><b>2.07</b> / 3.78 / 3.70</td><td class="n"><b>0.84</b> / 2.25 / 2.30</td><td class="n">1.18</td><td class="ok">yes</td></tr>
+    <tr><td>seq04</td><td class="n"><b>2.28</b> / 5.42 / 5.52</td><td class="n"><b>1.04</b> / 2.53 / 2.45</td><td class="n">1.22</td><td class="ok">yes</td></tr>
+    <tr><td>seq05</td><td class="n"><b>1.36</b> / 3.07 / 3.05</td><td class="n"><b>0.94</b> / 2.04 / 2.00</td><td class="n">0.96</td><td class="ok">yes</td></tr>
+    <tr><td>seq07</td><td class="n"><b>2.19</b> / 3.80 / 4.45</td><td class="n"><b>1.35</b> / 2.50 / 2.54</td><td class="n">1.09</td><td class="ok">yes</td></tr>
+  </table>
+  <div class="callout">Rotation error more than halved in every fold. seq01 failed on translation only: its steps came out too short. <span class="mid">In hindsight, the spread in step-size ratio (0.96–1.58) was a warning we should have acted on.</span></div>
+  <div class="num">10</div>
+</section>
+
+<!-- 11 -->
+<section class="s">
+  <div class="kick">Final test · run once</div>
+  <h2>On unseen sequences 3 and 6: clearly better than the reference</h2>
+  <p style="margin:-8px 0 18px;color:var(--mute);font-size:18px">Final model: model 2 trained on all of 1, 2, 4, 5, 7 · 30 epochs · reported as it came out</p>
+  <table>
+    <tr><th>Measure</th><th>seq03 model</th><th>seq03 ref</th><th>seq06 model</th><th>seq06 ref</th></tr>
+    <tr><td>Translation error per step</td><td class="n ok">1.30 cm</td><td class="n">2.78 cm</td><td class="n ok">1.42 cm</td><td class="n">2.38 cm</td></tr>
+    <tr><td>Rotation error per step</td><td class="n ok">0.74°</td><td class="n">2.01°</td><td class="n ok">0.71°</td><td class="n">2.22°</td></tr>
+    <tr><td>Direction error (median)</td><td class="n ok">15.6°</td><td class="n">68.1°</td><td class="n ok">15.4°</td><td class="n">51.2°</td></tr>
+    <tr><td>Trajectory error (raw ATE)</td><td class="n ok">2.09 m</td><td class="n">7.10 m</td><td class="n ok">2.33 m</td><td class="n">3.39 m</td></tr>
+    <tr><td>Mean true / predicted step</td><td class="n mid">2.24 / 2.97 cm</td><td></td><td class="n mid">2.31 / 3.20 cm</td><td></td></tr>
+  </table>
+  <div class="callout red">Weak points: small rotation errors <b>add up into heading drift</b>, and the steps are <b>~35% too long</b> (the test robot moves half as fast as in training).</div>
+  <div class="num">11</div>
+</section>
+
+<!-- 12 -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Trajectories</div>
+  <h2 style="margin-bottom:10px">From the same start, the paths end 8–17 m away</h2>
+  <div class="imgwrap"><img src="figures/trajectory_grid_deck.png"></div>
+  <div class="foot">Top view, longest gap-free segment. Model and ground truth start at the same point and heading, with no alignment afterwards.</div>
+  <div class="num">12</div>
+</section>
+
+<!-- xyz vs time -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Position over time · test sequences</div>
+  <h2 style="margin-bottom:10px">x, y and z against time: close at first, then drifting</h2>
+  <div class="imgwrap"><img src="figures/xyz_time_test.png"></div>
+  <div class="foot">Same start, no alignment. z is roughly the depth direction (camera looks down). The model follows the truth for the first 15&ndash;100 s (depending on the sequence and axis), then the heading error takes over.</div>
+  <div class="num">13</div>
+</section>
+
+<!-- 13 -->
+<section class="s">
+  <div class="kick">Honest assessment</div>
+  <h2>Good steps, poor map. Why?</h2>
+  <div class="cols">
+    <div class="card"><h3>1 · Heading drift (main cause)</h3><p>0.7° rotation error per step, chained over 500–1,000 steps with nothing to correct it. The heading ends 52–173° off, so every later step points the wrong way.</p></div>
+    <div class="card"><h3>2 · Steps the wrong size</h3><p>35% too long on the test. Real, but a smaller effect on the path.</p></div>
+    <div class="card"><h3>3 · One camera can't measure distance</h3><p>Small-and-close looks the same as large-and-far. The model guesses scale from the speeds it trained on.</p></div>
+  </div>
+  <table style="margin-top:24px">
+    <tr><th>Sequence</th><td>seq02</td><td>seq07</td><td>seq04</td><td>seq03 (test)</td><td>seq01</td><td>seq05</td><td>seq06 (test)</td></tr>
+    <tr><th>Best-fit aligned (ATE)</th><td>3.6%</td><td>5.2%</td><td>7.7%</td><td>9.1%</td><td>10.8%</td><td>16.3%</td><td>19.9%</td></tr>
+    <tr><th>Same start, end point</th><td>40%</td><td>91%</td><td>37%</td><td>34%</td><td>26%</td><td>46%</td><td>68%</td></tr>
+  </table>
+  <p style="font-size:15px;color:var(--mute);margin:6px 0 0">Error as % of distance travelled. The model still ends closer than the reference in 6 of 7 sequences (seq07 is a tie).</p>
+  <div class="callout">Verdict: it learned real motion from images and beats the reference on unseen data, but it is <b>not accurate enough to navigate on its own</b>.</div>
+  <div class="num">14</div>
+</section>
+
+<!-- 13b -->
+<section class="s">
+  <div class="kick">Diagnostic</div>
+  <h2>Swap in the truth, one part at a time: rotation is the culprit</h2>
+  <table style="font-size:18px">
+    <tr><th>End-point error from a shared start</th><th>seq01</th><th>seq02</th><th>seq04</th><th>seq05</th><th>seq07</th><th>seq03 (test)</th><th>seq06 (test)</th></tr>
+    <tr><td>Model as is</td><td class="n">9.4 m</td><td class="n">16.8 m</td><td class="n">7.9 m</td><td class="n">12.5 m</td><td class="n">13.6 m</td><td class="n">7.8 m</td><td class="n">8.0 m</td></tr>
+    <tr><td><b>With true rotations</b></td><td class="n">12.1 m</td><td class="n ok">5.0 m</td><td class="n ok">1.4 m</td><td class="n ok">0.9 m</td><td class="n ok">2.5 m</td><td class="n ok">2.1 m</td><td class="n ok">1.8 m</td></tr>
+    <tr><td>With true step sizes</td><td class="n">14.1 m</td><td class="n">17.6 m</td><td class="n">8.3 m</td><td class="n">12.3 m</td><td class="n">15.2 m</td><td class="n">5.8 m</td><td class="n">5.4 m</td></tr>
+    <tr><td>Heading error at the end</td><td class="n">60°</td><td class="n">105°</td><td class="n">95°</td><td class="n">143°</td><td class="n">52°</td><td class="n">163°</td><td class="n">173°</td></tr>
+  </table>
+  <div class="cols" style="margin-top:22px">
+    <div><ul>
+      <li>True rotations cut the error <b>3–15×</b> in 6 of 7 sequences; true step sizes barely help.</li>
+      <li>seq01 is the exception: its step lengths and directions are the problem.</li>
+    </ul></div>
+    <div><ul>
+      <li>I first blamed step size. This test corrected that.</li>
+      <li>The gyroscope measures rotation precisely, so the IMU is the natural fix.</li>
+    </ul></div>
+  </div>
+  <div class="num">15</div>
+</section>
+
+<!-- 14 -->
+<section class="s">
+  <div class="kick">Problems along the way</div>
+  <h2>41 problems logged; the ones that mattered most</h2>
+  <table style="font-size:17px">
+    <tr><th>Problem</th><th>What we did</th></tr>
+    <tr><td>Two ground-truth versions with different scales</td><td>Checked against pressure; used the metric 2021 files, unmodified</td></tr>
+    <tr><td>Quality thresholds first set using the test sequences (leakage)</td><td>Caught on review; re-checked on development data only</td></tr>
+    <tr><td>"Featureless" flag really meant haze</td><td>Renamed; kept every hazy frame for training</td></tr>
+    <tr><td>Time reversal as first written was mathematically wrong</td><td>Replaced with the proper inverse of a 3D motion</td></tr>
+    <tr><td>Pilot 1 barely learned (near-constant output)</td><td>Training-only fit test; cosine correlation + GroupNorm</td></tr>
+    <tr><td>Our <code>queue.py</code> shadowed Python's own module; training crashed</td><td>Renamed the file</td></tr>
+    <tr><td>Fanless Mac throttling; limited Claude credits</td><td>Priority queue, deadline guard, unattended overnight runs</td></tr>
+    <tr><td>Model 1 overfit; gate failed</td><td>Displacement-field model under the same rules</td></tr>
+  </table>
+  <div class="foot">Full list of 41, with causes and fixes: project_history_2026-11-05.pdf</div>
+  <div class="num">16</div>
+</section>
+
+<!-- 15 -->
+<section class="s">
+  <div class="kick">Lessons</div>
+  <h2>What this project taught us</h2>
+  <div class="cols">
+    <div><ul>
+      <li><b>Use the test set once.</b> Every decision came from cross-validation.</li>
+      <li><b>Always have a dumb baseline.</b> A falling loss hid that model 1 learned nothing.</li>
+      <li><b>With little data, build the geometry in.</b></li>
+      <li><b>Good per-step error ≠ good trajectory.</b> Rotation errors compound most.</li>
+      <li><b>One camera can't measure scale.</b></li>
+    </ul></div>
+    <div><ul>
+      <li><b>Read the warning signs, not just pass/fail.</b> The step-size spread was visible before the test.</li>
+      <li><b>Neighbouring steps aren't independent.</b> Block bootstrap for confidence intervals.</li>
+      <li><b>Write the rules before the results.</b></li>
+      <li><b>Draw the trajectories early.</b></li>
+      <li><b>One seed is one sample.</b></li>
+    </ul></div>
+  </div>
+  <div class="num">17</div>
+</section>
+
+<!-- 16 -->
+<section class="s">
+  <div class="kick">With more time</div>
+  <h2>How to make the map better</h2>
+  <table style="font-size:18px">
+    <tr><th>Step</th><th>Targets</th><th>Time on the Mac</th><th>Expected effect</th></tr>
+    <tr><td>Train with speed variety (skip / interpolate frames)</td><td>Step-size bias</td><td class="n">~3 days</td><td>Fixes step size; smaller effect on drift</td></tr>
+    <tr><td>Use all 20 frames per second</td><td>Overfitting</td><td class="n">~3 days</td><td>Moderate</td></tr>
+    <tr><td>Three seeds, averaged</td><td>Reliability</td><td class="n">~2 days</td><td>Small gain, trustworthy numbers</td></tr>
+    <tr><td>Add the Archaeological site's data</td><td>Too little data</td><td class="n">~5 days</td><td>Possibly large; needs testing</td></tr>
+    <tr><td>Kalman filter with IMU + pressure</td><td>Heading, scale, depth</td><td class="n">~3 days</td><td>Largest improvement to the map: targets the heading drift (no longer camera-only)</td></tr>
+  </table>
+  <div class="callout">Camera-only: about 2–3 weeks. With sensor fusion: 3–4 weeks. A fresh, untouched test sequence would be needed for an honest new result.</div>
+  <div class="num">18</div>
+</section>
+
+<!-- 17 -->
+<section class="s title">
+  <div class="kick">Summary</div>
+  <h1 style="font-size:46px">A camera-only model that learned real motion</h1>
+  <p>About <b style="color:#fff">half the per-step error</b> of the reference and <b style="color:#fff">a third of the rotation error</b> on unseen sequences.</p>
+  <p>Its trajectories still drift: from a shared start it ends about 8 m off on both test sequences, mainly because small rotation errors add up into heading drift. The clear next step is adding the IMU, whose gyroscope corrects rotation.</p>
+  <p style="font-size:18px;margin-top:36px">Thank you · Questions?</p>
+</section>
+
+</body></html>

@@ -37,7 +37,7 @@
 <li>Trained the final model on all five development sequences.</li>
 <li>Tested it <b>once</b> on the held-back sequences 3 and 6.</li>
 </ol>
-On those it clearly beats the "always predict the average step" reference: about half the per-step error, and roughly a third of the rotation error. Its chained trajectories still drift by 9–20% of the distance travelled, mainly because the step <i>size</i> is biased.
+On those it clearly beats the "always predict the average step" reference: about half the per-step error, and roughly a third of the rotation error. Its chained trajectories still drift: 9–20% of the distance after the standard best-fit alignment, and about 8 m at the end point (34–68% of distance) when started from the true start. The main cause is <b>heading drift</b>: small per-step rotation errors add up until the estimated heading is far off (found by a diagnostic, section 11). Step size is also biased, but matters less.
 </div>
 
 <h2>Contents</h2>
@@ -303,12 +303,13 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td>Scale-aligned ATE</td><td class="n">1.45 m</td><td class="n">1.68 m</td><td class="n">0.98 m</td><td class="n">1.11 m</td></tr>
 <tr><td>Mean true / predicted step</td><td class="n">2.24 / 2.97 cm</td><td>–</td><td class="n">2.31 / 3.20 cm</td><td>–</td></tr>
 </table>
-<p><b>Main weakness:</b> the test sequences move about half as fast as the development ones (2.2–2.3 cm per step vs 3.9–5.7 cm). The model's steps there are about 35% too long. Directions and rotations are good; distances drift.</p>
+<p><b>Two weaknesses.</b> (1) Step size: the test sequences move about half as fast as the development ones (2.2–2.3 cm per step vs 3.9–5.7 cm), and the model's steps there are about 35% too long. (2) Heading drift: each step's rotation error is small, but it adds up over the sequence. Section 11 shows (2) is what ruins the trajectories.</p>
 
 <h2>11. Trajectory maps and an honest assessment</h2>
-<p>At your request, all 7 sequences were drawn: ground truth vs model vs reference, top and side view. Each estimate is rigidly aligned to the ground truth, with no scale fitted. Your verdict was <i>"This is not at all good estimation"</i>. That's fair for absolute trajectories:</p>
+<p>At your request, all 7 sequences were drawn: ground truth vs model, top and side view. Your verdict was <i>"This is not at all good estimation"</i>. That's fair for absolute trajectories. There are two ways to measure it, and they differ a lot.</p>
+<p><b>(a) Standard trajectory error (ATE).</b> Each path is rotated and shifted as a whole to best fit the ground truth:</p>
 <table>
-<tr><th>Sequence</th><th>Path length (longest segment)</th><th>Raw ATE</th><th>Error as % of distance</th></tr>
+<tr><th>Sequence</th><th>Path length (all segments)</th><th>Raw ATE</th><th>Error as % of distance</th></tr>
 <tr><td>seq02</td><td class="n">68 m</td><td class="n">1.5 m</td><td class="n">3.6%</td></tr>
 <tr><td>seq07</td><td class="n">23 m</td><td class="n">0.8 m</td><td class="n">5.2%</td></tr>
 <tr><td>seq04</td><td class="n">44 m</td><td class="n">1.7 m</td><td class="n">7.7%</td></tr>
@@ -317,14 +318,38 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td>seq05</td><td class="n">27 m</td><td class="n">4.4 m</td><td class="n">16.3%</td></tr>
 <tr><td>seq06 (test)</td><td class="n">12 m</td><td class="n">2.3 m</td><td class="n">19.9%</td></tr>
 </table>
-<p><b>Why trajectories look worse than the per-step numbers:</b></p>
+<p><b>(b) Same start, no alignment.</b> This is what navigation would actually give: every path starts at the true start and heading, on the longest gap-free segment. Small early heading errors turn the whole path, so the end point lands far away:</p>
+<table>
+<tr><th>Sequence</th><th>Segment length</th><th>Model end-point error</th><th>As % of distance</th><th>Reference end-point error</th></tr>
+<tr><td>seq01</td><td class="n">37 m</td><td class="n">9.4 m</td><td class="n">26%</td><td class="n">19.5 m</td></tr>
+<tr><td>seq02</td><td class="n">42 m</td><td class="n">16.8 m</td><td class="n">40%</td><td class="n">32.8 m</td></tr>
+<tr><td>seq04</td><td class="n">21 m</td><td class="n">7.9 m</td><td class="n">37%</td><td class="n">21.8 m</td></tr>
+<tr><td>seq05</td><td class="n">27 m</td><td class="n">12.5 m</td><td class="n">46%</td><td class="n">16.5 m</td></tr>
+<tr><td>seq07</td><td class="n">15 m</td><td class="n">13.6 m</td><td class="n">91%</td><td class="n">13.0 m</td></tr>
+<tr><td>seq03 (test)</td><td class="n">23 m</td><td class="n">7.8 m</td><td class="n">34%</td><td class="n">24.7 m</td></tr>
+<tr><td>seq06 (test)</td><td class="n">12 m</td><td class="n">8.0 m</td><td class="n">68%</td><td class="n">13.0 m</td></tr>
+</table>
+<p>The model still ends closer than the reference in 6 of 7 sequences (seq07 is a tie), but in absolute terms these are large errors.</p>
+<p><b>What causes it: a diagnostic.</b> I first assumed the step-size bias was the main cause. To check, each path was rebuilt from the model's predictions with one part replaced by the true values (end-point errors from a shared start):</p>
+<table>
+<tr><th>Sequence</th><th>Model as is</th><th>With true rotations</th><th>With true step sizes</th><th>Heading error at the end</th></tr>
+<tr><td>seq01</td><td class="n">9.4 m</td><td class="n">12.1 m</td><td class="n">14.1 m</td><td class="n">60&deg;</td></tr>
+<tr><td>seq02</td><td class="n">16.8 m</td><td class="n"><b>5.0 m</b></td><td class="n">17.6 m</td><td class="n">105&deg;</td></tr>
+<tr><td>seq04</td><td class="n">7.9 m</td><td class="n"><b>1.4 m</b></td><td class="n">8.3 m</td><td class="n">95&deg;</td></tr>
+<tr><td>seq05</td><td class="n">12.5 m</td><td class="n"><b>0.9 m</b></td><td class="n">12.3 m</td><td class="n">143&deg;</td></tr>
+<tr><td>seq07</td><td class="n">13.6 m</td><td class="n"><b>2.5 m</b></td><td class="n">15.2 m</td><td class="n">52&deg;</td></tr>
+<tr><td>seq03 (test)</td><td class="n">7.8 m</td><td class="n"><b>2.1 m</b></td><td class="n">5.8 m</td><td class="n">163&deg;</td></tr>
+<tr><td>seq06 (test)</td><td class="n">8.0 m</td><td class="n"><b>1.8 m</b></td><td class="n">5.4 m</td><td class="n">173&deg;</td></tr>
+</table>
 <ol>
-<li>500–1,000 steps are chained, and every small error carries forward.</li>
-<li>A <i>constant</i> step-size bias (here, about 35% too long) is the worst case.</li>
-<li>One camera cannot measure distance: small-and-close looks the same as large-and-far, so the model guesses scale from the speeds it saw in training.</li>
+<li><b>Rotation is the main cause.</b> With the true rotations, the end-point error falls 3–15× in 6 of 7 sequences; with the true step sizes it barely changes. That corrects my earlier explanation.</li>
+<li><b>Why small rotation errors matter so much:</b> 0.7–1.6° per step looks small, but 500–1,000 steps are chained with nothing correcting the heading. A slight consistent bias adds up much faster than random noise, so the estimated heading ends 52–173° off and every later step points the wrong way.</li>
+<li><b>seq01 is the exception:</b> there the step lengths and directions are the problem (steps about 37% too short, heavy haze, the unresolved scale question).</li>
+<li><b>Implication:</b> the IMU's gyroscope is the natural fix, since it measures rotation precisely over short times. The "true rotations" column is a best case for what that could give.</li>
 </ol>
 <p>The claim the results support is: it learned real motion from images and clearly beats the reference on unseen data, but it is not accurate enough for navigation on its own.</p>
-<figure><img src="figures/trajectory_maps_all.png"><figcaption>All 7 sequences, longest gap-free segment: ground truth (dashed), model, reference. Development rows use each fold's held-out model; seq03 and seq06 use the final model.</figcaption></figure>
+<figure><img src="figures/trajectory_maps_all.png"><figcaption>All 7 sequences, longest gap-free segment, both paths starting from the same point and heading (no alignment): ground truth (dashed) and model. Development rows use each fold's held-out model; seq03 and seq06 use the final model.</figcaption></figure>
+<figure><img src="figures/xyz_time_all.png"><figcaption>Position against time, start-anchored as above. Axes are those of the first camera; it looks down, so z is roughly the depth direction. The model tracks the ground truth closely for the first 15&ndash;100 s (depending on the sequence and axis), then drifts away as the heading error builds up. The large z drift on some sequences is tilt error turning horizontal motion into apparent vertical motion; pressure would fix this directly. Development rows use each fold's held-out model; seq03 and seq06 use the final model.</figcaption></figure>
 
 <h2 class="pb">12. Every problem we hit and how it was solved</h2>
 <table>
@@ -367,8 +392,9 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td>36</td><td>Gate file read as empty</td><td>Read while it was still being written</td><td>Re-read: complete, passed = true, 4 of 5</td><td class="ok">solved</td></tr>
 <tr><td>37</td><td>No reference score on the test sequences</td><td>Only development references existed</td><td><code>test_reference.py</code> added, with the same metrics and the development mean</td><td class="ok">solved</td></tr>
 <tr><td>38</td><td>Trajectory maps only drawn at the very end</td><td>Not planned earlier</td><td>Drawn for all 7 sequences; vertical axis labelled "z (m)" because its direction is not confirmed</td><td class="mid">late</td></tr>
-<tr><td>39</td><td>Trajectories drift 4–20% of distance</td><td>Step-size bias, error accumulation, one-camera scale ambiguity</td><td>Documented. Fix would be EKF with IMU and pressure (you declined) or speed augmentation</td><td class="mid">open</td></tr>
+<tr><td>39</td><td>Trajectories drift: 4–20% of distance after best-fit alignment, 26–91% at the end point from a shared start</td><td>Mainly accumulated rotation error (heading drift), shown by a diagnostic; step-size bias plays a smaller part</td><td>Documented. Fix would be EKF with IMU and pressure (you declined) or speed augmentation</td><td class="mid">open</td></tr>
 <tr><td>40</td><td>Process mistake: speed sensitivity was visible in cross-validation (ratios 0.96–1.58), but we didn't act on it</td><td>Treated passing the gate as "done"</td><td>Recorded as a lesson; speed augmentation was justifiable from development data alone</td><td class="mid">lesson</td></tr>
+<tr><td>41</td><td>My first explanation of the drift (step-size bias) was wrong</td><td>Diagnostic: rebuilding paths with the true rotations, or the true step sizes, one at a time</td><td>Corrected everywhere: heading drift from accumulated rotation error is the main cause</td><td class="ok">corrected</td></tr>
 </table>
 
 <h2>13. How the plan changed, and why</h2>
@@ -408,8 +434,9 @@ On those it clearly beats the "always predict the average step" reference: about
 <h2>15. What is still open</h2>
 <ul>
 <li><b>seq01 scale:</b> the board is about 20% larger there, unexplained. The board's real size is unknown.</li>
+<li><b>Heading drift:</b> rotation errors accumulate with nothing to correct them; this is the main cause of trajectory error.</li>
 <li><b>Step-size bias:</b> the model inherits the training speeds; the test sequences are slower.</li>
-<li><b>Trajectory drift:</b> 4–20% of distance, too much for navigation on its own.</li>
+<li><b>Trajectory drift:</b> 4–20% of distance after best-fit alignment, about 8 m at the end point on the test, too much for navigation on its own.</li>
 <li><b>One seed only:</b> run-to-run variation is unmeasured.</li>
 <li><b>Easier test data:</b> the test sequences have no haze or glare flags, so they are easier than parts of the development data.</li>
 <li><b>Test data now used:</b> seq03 and seq06 have been seen, so any later change tested on them would give optimistic numbers.</li>
@@ -421,7 +448,8 @@ On those it clearly beats the "always predict the average step" reference: about
 <li><b>A test set is used once.</b> Every decision came from cross-validation; the test was touched only at the end.</li>
 <li><b>Always have a dumb baseline.</b> The first model's loss went down, but "always predict the average" showed it had learned almost nothing.</li>
 <li><b>With little data, build the geometry in.</b> Letting a fixed matching step compute pixel motion beat letting the network learn everything.</li>
-<li><b>Good per-step error ≠ good trajectory.</b> Small, consistent errors add up over hundreds of steps; always report both.</li>
+<li><b>Good per-step error ≠ good trajectory.</b> Small, consistent errors add up over hundreds of steps, and rotation errors most of all, because they turn every later step; always report both.</li>
+<li><b>Test your explanation.</b> I first blamed step size for the drift; swapping in true values one part at a time showed it was rotation.</li>
 <li><b>One camera can't measure distance.</b> Scale comes from training speeds unless another sensor (IMU, pressure) supplies it.</li>
 <li><b>Read the warning signs, not just the pass/fail.</b> The spread in step-size ratio was visible before the test.</li>
 <li><b>Consecutive steps aren't independent.</b> Use a block bootstrap for confidence intervals.</li>
@@ -429,7 +457,7 @@ On those it clearly beats the "always predict the average step" reference: about
 <li><b>Look at the pictures early.</b> Trajectory maps during development would have shown the drift days sooner.</li>
 <li><b>One seed is one sample.</b> Use at least three when time allows.</li>
 </ol>
-<p><b>Most useful next step if the work continues:</b> fuse the model with the IMU and pressure in an extended Kalman filter (about 8–12 h). That fixes depth and constrains speed, which targets the main weakness directly.</p>
+<p><b>Most useful next step if the work continues:</b> fuse the model with the IMU and pressure in an extended Kalman filter (about 8–12 h). The gyroscope corrects rotation, which targets the main weakness (heading drift); pressure fixes depth.</p>
 
 <h2>17. Files</h2>
 <table>

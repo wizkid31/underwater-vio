@@ -41,7 +41,6 @@ def cv_figure():
 def trajectory_figure():
     targets = ["tx", "ty", "tz", "rx", "ry", "rz"]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4.2))
-    dev_mean = None
     for ax, seq in zip(axes, (3, 6)):
         df = pd.read_csv(S3 / "runs" / "final_flow_s0" / f"final_predictions_seq{seq:02d}.csv").sort_values("frame_a")
         seg = np.concatenate([[0], np.cumsum(np.diff(df.frame_a.to_numpy()) != 5)])
@@ -49,21 +48,20 @@ def trajectory_figure():
         d = df[seg == longest]
         tp, rp = d[[f"pred_{k}" for k in targets[:3]]].to_numpy(), d[[f"pred_{k}" for k in targets[3:]]].to_numpy()
         tg, rg = d[[f"gt_{k}" for k in targets[:3]]].to_numpy(), d[[f"gt_{k}" for k in targets[3:]]].to_numpy()
-        if dev_mean is None:
-            ref = json.load(open(S3 / "runs" / "final_flow_s0" / "config.json"))
-            # Average motion: the mean development step (destandardised target mean of the final run).
-            dev_mean = np.array(ref["target_mean"])
         G = _chain(tg, rg)
         P = _chain(tp, rp)
-        A = _chain(np.tile(dev_mean[:3], (len(d), 1)), np.tile(dev_mean[3:], (len(d), 1)))
-        for traj, c, lab, ls in [(A, C_REF, "Average-motion reference", "-"), (P, C_FLOW, "Model (raw scale)", "-")]:
-            _, R, t = _umeyama(traj, G, False)
-            Q = traj @ R.T + t
-            ax.plot(Q[:, 0], Q[:, 1], color=c, lw=1.4, ls=ls, label=lab)
+        # Start-anchored: both paths chained from the same first pose, no alignment afterwards.
+        ax.plot(P[:, 0], P[:, 1], color=C_FLOW, lw=1.4, label="Model (raw scale)")
         ax.plot(G[:, 0], G[:, 1], color=C_GT, lw=1.4, ls="--", label="Ground truth")
-        ax.scatter(*G[0, :2], color=C_GT, s=20, zorder=5)
-        ax.set_aspect("equal", "datalim")
-        ax.set_title(f"seq{seq:02d}, longest segment ({len(d)} steps), top view", fontsize=10)
+        ax.scatter(*G[0, :2], color="#2d6a4f", s=30, zorder=5, label="Start (shared)")
+        pts = np.vstack([G[:, :2], P[:, :2]])
+        span = np.ptp(pts, axis=0).max() * 0.6 + 0.5
+        ctr = (pts.max(0) + pts.min(0)) / 2
+        ax.set_xlim(ctr[0] - span, ctr[0] + span)
+        ax.set_ylim(ctr[1] - span, ctr[1] + span)
+        ax.set_aspect("equal")
+        end = np.linalg.norm(P[-1] - G[-1])
+        ax.set_title(f"seq{seq:02d}, longest segment ({len(d)} steps), same start\nend-point error {end:.2f} m", fontsize=10)
         ax.set_xlabel("x (m)")
         ax.set_ylabel("y (m)")
         ax.spines[["top", "right"]].set_visible(False)
