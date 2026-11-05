@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Underwater VO Project History</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.3pt; line-height: 1.45; color: #1b1f24; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  h2 { font-size: 13.5pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #2a6f97; color: #12344d; }
+  h3 { font-size: 11pt; margin: 14px 0 4px; color: #12344d; }
+  .sub { color: #5b6470; margin-bottom: 14px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 9pt; }
+  tr { page-break-inside: avoid; }
+  th, td { border: 1px solid #cfd6de; padding: 3px 5px; text-align: left; vertical-align: top; }
+  th { background: #eef3f7; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .box { border: 1px solid #cfd6de; border-left: 5px solid #2a6f97; background: #f6f9fb; padding: 8px 12px; margin: 8px 0 12px; page-break-inside: avoid; }
+  .warn { border-left-color: #c1121f; background: #fdf4f4; }
+  .ok { color: #2d6a4f; font-weight: 600; } .bad { color: #c1121f; font-weight: 600; } .mid { color: #b06a00; font-weight: 600; }
+  img { width: 100%; margin: 4px 0; page-break-inside: avoid; }
+  figure { margin: 6px 0 12px; page-break-inside: avoid; } figcaption { font-size: 8.8pt; color: #5b6470; }
+  ul, ol { margin: 4px 0 8px 18px; padding: 0; } li { margin: 2px 0; }
+  .small { font-size: 9pt; color: #5b6470; }
+  .pb { page-break-before: always; }
+  code { font-size: 8.8pt; background: #eef3f7; padding: 0 3px; }
+</style></head><body>
+
+<h1>Underwater Visual Odometry with a CNN-LSTM</h1>
+<div class="sub">Complete project history, from first look at the data to the final test · AQUALOC Harbor, camera only · written 5 November 2026</div>
+
+<div class="box">
+<b>The project in one paragraph.</b> We built a model that estimates how an underwater robot moves using only its downward-looking camera. In order:
+<ol>
+<li>Checked the ground truth.</li>
+<li>Prepared the images.</li>
+<li>Designed the network from measurements.</li>
+<li>Trained it with leave-one-sequence-out cross-validation on development sequences 1, 2, 4, 5 and 7.</li>
+<li>Replaced the first model when it overfit.</li>
+<li>Trained the final model on all five development sequences.</li>
+<li>Tested it <b>once</b> on the held-back sequences 3 and 6.</li>
+</ol>
+On those it clearly beats the "always predict the average step" reference: about half the per-step error, and roughly a third of the rotation error. Its chained trajectories still drift by 9–20% of the distance travelled, mainly because the step <i>size</i> is biased.
+</div>
+
+<h2>Contents</h2>
+<ol>
+<li>Timeline</li>
+<li>The brief and the rules</li>
+<li>Step 0: first look at the data</li>
+<li>Stage 1: checking the ground truth and its scale</li>
+<li>Stage 2: preparing the images</li>
+<li>Design check before training</li>
+<li>Budget and the training plan</li>
+<li>Training: pilots, the first model and why it failed</li>
+<li>The second model (displacement field)</li>
+<li>Final model and the one-time test</li>
+<li>Trajectory maps and an honest assessment</li>
+<li>Every problem we hit and how it was solved</li>
+<li>How the plan changed, and why</li>
+<li>Environment, tools and run times</li>
+<li>What is still open</li>
+<li>Lessons</li>
+<li>Files</li>
+</ol>
+
+<h2>1. Timeline</h2>
+<p class="small">The working sessions were 29–30 Oct and 3–5 Nov 2026. Times are local (IST) where given.</p>
+<table>
+<tr><th>When</th><th>What happened</th></tr>
+<tr><td>29–30 Oct (night)</td><td>
+<ul>
+<li>First look at the data; scope narrowed to Harbor, camera only.</li>
+<li>Data profile, then preprocessing rules (v1, reviewed, rewritten as v2).</li>
+<li>Stage 1: ground-truth checks and the scale investigation.</li>
+<li>Stage 2: image preprocessing.</li>
+<li>Architecture and budget proposal.</li>
+</ul></td></tr>
+<tr><td>30 Oct – 3 Nov</td><td>Pause (no work).</td></tr>
+<tr><td>3 Nov, afternoon</td><td>
+<ul>
+<li>Split confirmed. ResNet-18 weights downloaded by you.</li>
+<li>Design check (resolution, motion range, candidate designs).</li>
+<li>Budget: no money, 48 h, Mac only. Design C chosen.</li>
+</ul></td></tr>
+<tr><td>3 Nov, 15:48–16:14</td><td>Pilot 1: the model barely learned. Training-only fit test, then fix (cosine correlation and GroupNorm).</td></tr>
+<tr><td>3 Nov, 16:49–18:47</td><td>Pilot 2 (fold seq07, 30 epochs). Epoch count fixed at 30.</td></tr>
+<tr><td>3 Nov, 18:48 – 4 Nov, 00:13</td><td>Correlation model on all 5 folds. <span class="bad">Gate failed</span> (1 of 5); progress report PDF sent.</td></tr>
+<tr><td>4 Nov, 00:13–06:18</td><td>Displacement-field model on all 5 folds. <span class="ok">Gate passed</span> (4 of 5).</td></tr>
+<tr><td>4 Nov, 06:21–07:44</td><td>Final model trained on 1, 2, 4, 5, 7; evaluated once on 3 and 6. Final report written.</td></tr>
+<tr><td>4–5 Nov</td><td>
+<ul>
+<li>Test reference added.</li>
+<li>EKF extension offered; you declined ("No, stop here").</li>
+<li>Trajectory maps for all 7 sequences; honest assessment; this history.</li>
+</ul></td></tr>
+</table>
+<p class="small">Two side tasks happened in the same chat but are not part of this project: a review of the UVVID project's PDF, and a gesture-control review presentation (in its own session).</p>
+
+<h2>2. The brief and the rules</h2>
+<p>Your goal: <i>"predict trajectory of the robot using CNN-LSTM"</i> on the AQUALOC dataset. You set these conditions along the way:</p>
+<table>
+<tr><th>Rule</th><th>What it meant in practice</th></tr>
+<tr><td>Harbor only; Archaeological sites left out</td><td>7 Harbor sequences</td></tr>
+<tr><td>Visual only: no IMU, magnetometer or pressure as model inputs</td><td>The model sees only images</td></tr>
+<tr><td>Pressure is validation-only</td><td>Used once, to check the ground-truth scale; never fed to the model</td></tr>
+<tr><td>Don't modify the data; keep all original files unchanged</td><td>All outputs written to <code>data/processed/</code>; originals untouched</td></tr>
+<tr><td>Explain before doing; stop on any failed validation</td><td>Work in stages, each with a report and your approval</td></tr>
+<tr><td>Don't use the test sequences to choose settings or tune</td><td>seq03 and seq06 were processed with the same code but never looked at until one final run</td></tr>
+<tr><td>Don't rescale ground truth without new evidence; keep seq01 and its labels</td><td>No rescaling at all; the seq01 question stays documented as open</td></tr>
+<tr><td>Report raw and scale-aligned errors per held-out sequence</td><td>Every result table has both</td></tr>
+<tr><td>Free, on this Mac, within 48 hours (deadline 5 Nov, 15:00)</td><td>Shaped the model size, epoch count and the run queue</td></tr>
+<tr><td>"Don't just agree with me; tell me honestly"</td><td>Disagreements and weak results are stated plainly</td></tr>
+</table>
+
+<h2>3. Step 0: first look at the data</h2>
+<ul>
+<li><b>What AQUALOC Harbor is:</b>
+<ul>
+<li>7 sequences recorded by a robot in a harbour, about 25 minutes of video in total.</li>
+<li>30,260 grayscale frames (640×512, 20 per second) from a downward-looking fisheye camera.</li>
+<li>IMU, pressure and magnetometer files (not used as inputs).</li>
+<li>Ground-truth camera poses from COLMAP, a 3D-reconstruction tool, for every 5th frame (4 Hz).</li>
+</ul></li>
+<li><b>Profiling</b> (as a senior data scientist, no changes): missing data, duplicates, formatting, types and outliers, per sequence.</li>
+<li><b>Preprocessing rules:</b>
+<ul>
+<li>A written set of rules for each issue (v1), reviewed by you.</li>
+<li>Rewritten as v2 with the fixes you asked for. Time reversal must use the proper inverse of the motion; drop the quaternion sign flip; flag outliers, don't delete them; investigate scale; validate undistortion and CLAHE; check the window length.</li>
+</ul></li>
+<li><b>Split:</b> development sequences 1, 2, 4, 5, 7 (cross-validation); test sequences 3 and 6 (one final run).</li>
+</ul>
+
+<h2>4. Stage 1: checking the ground truth and its scale</h2>
+<h3>What was checked and how</h3>
+<ul>
+<li><b>File integrity, on every sequence:</b>
+<ul>
+<li>8 numeric fields per line, no missing values.</li>
+<li>Frame numbers whole, increasing and in range; timestamps increasing.</li>
+<li>Quaternions unit length.</li>
+<li>Every label has exactly one image. <span class="ok">All 7 sequences passed.</span></li>
+</ul></li>
+<li><b>Pose convention, proven from the images:</b>
+<ul>
+<li>A pose file can be read 6 ways: camera-to-world or world-to-camera, camera or IMU frame, quaternion order xyzw or wxyz.</li>
+<li>For 280 image pairs we estimated rotation and direction of travel from the images alone: SIFT features, then the essential matrix.</li>
+<li>Then we compared that with each reading. "Camera-to-world, xyzw" matched at 0.39°; every other reading was off by 8.5–11.6°.</li>
+</ul></li>
+<li><b>Gaps:</b>
+<ul>
+<li>7 places where COLMAP lost track: seq02 (5 gaps), seq04 (one of 280 frames), seq07.</li>
+<li>Sequences are split into segments there, and no training sample crosses a gap.</li>
+<li>5,942 valid motion steps remain.</li>
+</ul></li>
+<li><b>Timing:</b> keyframes are 250 ms apart (4.0 Hz) in every sequence, so an 11-keyframe window spans about 2.5 s.</li>
+<li><b>Outliers:</b> no step exceeds 0.3 m or 15° (the largest is 17.9 cm, 8.9°). Nothing was flagged or removed.</li>
+</ul>
+<h3>Scale investigation</h3>
+<p>There are two ground-truth versions: the originals and the 2021 <code>new_</code> files. Three independent checks:</p>
+<table>
+<tr><th>Check</th><th>Method</th><th>Result</th></tr>
+<tr><td>Pressure vs position</td><td>Fit depth = a + g·position per sequence; |g| ≈ 1 means metric vertically</td><td>New files: 1.00–1.11 in all 7. Old files: 0.63–1.08, inconsistent; one has its vertical reversed. <b>New files used.</b></td></tr>
+<tr><td>Stretch between axes</td><td>Stretch the vertical part of the ground truth by k and see which k best matches image directions</td><td>Best k = 0.98–1.05 everywhere: no stretching</td></tr>
+<tr><td>Calibration board</td><td>Triangulate the same AprilTag board in every sequence from the ground-truth poses</td><td>Consistent within about ±10%, except <span class="mid">seq01, where it is about 20% larger</span>. Unexplained.</td></tr>
+</table>
+<p><b>Decision (yours):</b> keep seq01 and its labels unchanged, document the discrepancy, and look for a scale bias in seq01's cross-validation result. Nothing was rescaled.</p>
+
+<h2>5. Stage 2: preparing the images</h2>
+<ul>
+<li><b>Geometry:</b>
+<ul>
+<li>Fisheye distortion removed at 640×512 (no black pixels), then resized to 320×256, 8-bit grayscale PNG.</li>
+<li>Only labelled keyframes are stored.</li>
+<li>New pinhole intrinsics were computed for the stored images.</li>
+</ul></li>
+<li><b>Checks that the correction is right:</b>
+<ul>
+<li>Board corners land 0.36 px (median) from where the calibration predicts.</li>
+<li>Corrected full-resolution images match the ground-truth geometry at least as well as the raw fisheye model (0.31° vs 0.36° rotation error).</li>
+</ul></li>
+<li><b>Quality flags</b> (low texture, glare, exposure jumps, near-duplicates) were computed for diagnosis only.
+<ul>
+<li>Thresholds were reviewed on the development sequences only and kept unchanged.</li>
+<li>The "featureless" flag turned out to mark <i>hazy</i> frames, so it was renamed <code>low_texture</code>.</li>
+</ul></li>
+<li><b>Decision on filtering:</b> train on <b>all</b> valid windows.
+<ul>
+<li>The model must work in haze, and the filters would have removed too few windows (6 or 66 of 865) to measure any effect.</li>
+<li>The planned filter comparison was dropped.</li>
+</ul></li>
+<li><b>Windows and folds:</b>
+<ul>
+<li>11 keyframes per window (10 steps), stride 5, inside one segment: 1,170 windows in total.</li>
+<li>Each fold trains on 556–779 windows.</li>
+<li>Normalisation uses ImageNet's fixed constants, so nothing is fitted on held-out data.</li>
+</ul></li>
+</ul>
+<figure><img src="figures/geometry_before_after.png"><figcaption>Raw fisheye frames (left of each pair) and the corrected, resized frames the model sees (right).</figcaption></figure>
+
+<h2>6. Design check before training</h2>
+<ul>
+<li><b>Pretrained network:</b> ResNet-18 trained on ImageNet.
+<ul>
+<li>You downloaded the weights (44.7 MB); the SHA-256 checksum is verified on every load.</li>
+<li>Grayscale is copied into 3 channels.</li>
+<li>The first layers (conv1, bn1, layer1) are frozen, with batch norm kept in evaluation mode.</li>
+</ul></li>
+<li><b>How far the image moves between keyframes</b> (SIFT, 4,375 pairs): median 9 px, so the earlier guess of 3–6 px was wrong. Only 0.7% of pairs move more than 48 px, so the search range was set to ±48 px.</li>
+<li><b>Can the features see small motions?</b> Pretrained features at 1/4 resolution recover shifts to 0.3 px and rotations to 0.1° on synthetic warps: 2–2.5× more precise than 1/8 resolution.</li>
+<li><b>Four candidate designs (A–D)</b> were built and timed.
+<ul>
+<li><b>Design C</b> was chosen: 1/4 resolution, radius 12 cells (±48 px), 2.6 M trainable parameters.</li>
+<li>Correlation layer, small CNN head, 2-layer LSTM; output is 3 translations and 3 rotations per step.</li>
+</ul></li>
+<li><b>Rules fixed before any training:</b>
+<ul>
+<li>Overlapping windows: each step is scored once, using the window where it sits latest.</li>
+<li>Matched seeds across comparisons.</li>
+<li>A variant counts as an improvement only if it wins in 4 of 5 folds by more than the seed noise.</li>
+<li><b>The gate:</b> the model must beat the average-motion reference on both translation and rotation in at least 4 of 5 folds.</li>
+</ul></li>
+<li><b>References to judge against:</b>
+<ul>
+<li>"Average motion": predict the training mean step every time.</li>
+<li>Classical geometry (SIFT and essential matrix). It gives rotation and direction only, and works on just 11–76% of steps on these hazy images.</li>
+</ul></li>
+</ul>
+
+<h2>7. Budget and the training plan</h2>
+<p>The full plan for design C was 21 runs, about 67–106 hours. You had no money, 48 hours and a fanless MacBook Air (M5, 16 GB). Cloud GPUs were costed and declined. The plan was cut to fit:</p>
+<ul>
+<li>Each step is seen once per epoch, with a fixed epoch count from a pilot run, using a rule written before the pilot: E = 30.</li>
+<li>A <b>priority queue</b> (<code>train/run_queue.py</code>) with a deadline guard skips any run that would cut into a <b>6-hour reserve</b> kept for the final model and test.</li>
+<li>Order:
+<ol>
+<li>Baseline seed 0 on 5 folds.</li>
+<li>Second seed.</li>
+<li>Only if the gate passed: the CLAHE and time-reversal variants.</li>
+</ol></li>
+<li>The final test can only run by hand, with an explicit flag (<code>--i-am-doing-the-final-test</code>), so the test data can't be touched by accident.</li>
+</ul>
+
+<h2 class="pb">8. Training: pilots, the first model and why it failed</h2>
+<h3>Pilot 1: the model barely learned</h3>
+<ul>
+<li><b>Symptom:</b> after 7 epochs the training loss was 0.91 (1.0 means "no better than the mean"). Predictions were nearly constant, and held-out errors sat at the reference level.</li>
+<li><b>How it was diagnosed:</b> a training-only fit test (32 windows, 150 steps, no held-out data) compared versions:
+<table>
+<tr><th>Version</th><th>Raw correlation</th><th>Cosine</th><th>Cosine + GroupNorm</th><th>Same, lr 3e-4</th><th>Same, lr 1e-3</th><th>Displacement field</th></tr>
+<tr><td>Loss after fit test</td><td class="n">0.94</td><td class="n">0.89</td><td class="n"><b>0.68</b></td><td class="n">0.91</td><td class="n">0.93</td><td class="n">0.62</td></tr>
+</table></li>
+<li><b>Fix:</b> cosine correlation plus GroupNorm in the head, learning rate kept at 1e-4. You chose this. The displacement-field version was kept in reserve.</li>
+</ul>
+<h3>Pilot 2 and the correlation model on all 5 folds</h3>
+<ul>
+<li>Pilot 2 (fold seq07) ran 30 epochs; the training loss kept falling, so E = 30. The run was reused as the seq07 fold, because its settings were identical.</li>
+<li>Results:
+<ul>
+<li>On training data the loss fell from 1.0 to 0.45–0.61.</li>
+<li>On held-out sequences the model was <b>no better than predicting the average step</b>: it beat the reference on both measures in only 1 of 5 folds.</li>
+<li>Rotation was barely learned (about 2.0–2.5° vs the reference's 1.6–2.5°), and direction errors had a median of 30–52°.</li>
+</ul></li>
+<li><b>Diagnosis: overfitting.</b> With only 4 training sequences, the network memorised what each place looks like instead of learning how motion appears in the image.</li>
+<li><b>Consequence:</b> <span class="bad">the gate failed</span>. As the rules required, the CLAHE and time-reversal comparisons were not run. A progress report was sent on 3 Nov.</li>
+</ul>
+<figure><img src="figures/pilot_curves.png"><figcaption>Pilot 2: training loss keeps falling, while the held-out error barely moves after the first epochs. This is the overfitting signature.</figcaption></figure>
+
+<h2>9. The second model (displacement field)</h2>
+<ul>
+<li><b>Idea:</b> stop the head from seeing what the scene looks like.
+<ul>
+<li>A fixed step with no learned parameters finds, for every image cell, where it moved to: the best cosine match, refined with a parabola fit for sub-pixel precision.</li>
+<li>The learned CNN head and LSTM see only these displacements, plus the match strength and each cell's position. They predict the motion from that.</li>
+</ul></li>
+<li><b>Decision:</b> you said "do whatever you think is appropriate".
+<ul>
+<li>The second-seed runs were dropped, and the queue switched to this model (<code>train/run_flow_queue.py</code>), with the same folds, epochs, rules and gate.</li>
+<li>Because it was chosen after seeing development results, its cross-validation scores are slightly optimistic. The untouched test is the honest measure.</li>
+</ul></li>
+<li><b>Result:</b> <span class="ok">gate passed, 4 of 5 folds</span>. Rotation error fell by more than half in every fold. seq01 failed on translation only: predicted steps there were too short (ratio 1.58).</li>
+</ul>
+<table>
+<tr><th>Held-out</th><th>Translation (cm)<br>new / first / ref</th><th>Rotation (°)<br>new / first / ref</th><th>Raw ATE (m)<br>new / first / ref</th><th>Step-size ratio (true/pred)</th><th>Pass</th></tr>
+<tr><td>seq01</td><td class="n">2.77 / 2.59 / 2.56</td><td class="n">0.65 / 1.62 / 1.63</td><td class="n">3.97 / 9.17 / 5.98</td><td class="n">1.58</td><td class="bad">no</td></tr>
+<tr><td>seq02</td><td class="n">2.07 / 3.78 / 3.70</td><td class="n">0.84 / 2.25 / 2.30</td><td class="n">1.50 / 5.85 / 3.13</td><td class="n">1.18</td><td class="ok">yes</td></tr>
+<tr><td>seq04</td><td class="n">2.28 / 5.42 / 5.52</td><td class="n">1.04 / 2.53 / 2.45</td><td class="n">1.73 / 1.83 / 1.89</td><td class="n">1.22</td><td class="ok">yes</td></tr>
+<tr><td>seq05</td><td class="n">1.36 / 3.07 / 3.05</td><td class="n">0.94 / 2.04 / 2.00</td><td class="n">4.41 / 5.93 / 5.37</td><td class="n">0.96</td><td class="ok">yes</td></tr>
+<tr><td>seq07</td><td class="n">2.19 / 3.80 / 4.45</td><td class="n">1.35 / 2.50 / 2.54</td><td class="n">0.77 / 0.98 / 1.47</td><td class="n">1.09</td><td class="ok">yes</td></tr>
+</table>
+<p class="small">"New" is the displacement-field model; "first" is the correlation model; "ref" is the average-motion reference. ATE is trajectory error after a rigid alignment, with no scale fitted.</p>
+<figure><img src="figures/cv_final.png"><figcaption>Per-fold errors: displacement-field model (blue), correlation model (grey), average-motion reference (orange).</figcaption></figure>
+
+<h2 class="pb">10. Final model and the one-time test</h2>
+<ul>
+<li><b>Final model</b> (you approved it): displacement-field model, seed 0, 30 epochs, trained on <b>all five development sequences (1, 2, 4, 5, 7)</b>. Training loss went from 1.0 to 0.20 in 1.3 hours.</li>
+<li><b>Test:</b> evaluated <b>once</b> on seq03 and seq06 (4 Nov, 07:44), and reported as it came out, with no retraining.</li>
+<li><b>Reference on the test sequences:</b> the average-motion reference was scored afterwards with the mean step of all five development sequences (<code>train/test_reference.py</code>).</li>
+</ul>
+<table>
+<tr><th>Measure</th><th>seq03 model</th><th>seq03 ref</th><th>seq06 model</th><th>seq06 ref</th></tr>
+<tr><td>Translation error per step (95% CI)</td><td class="n"><b>1.30 cm</b> (1.19–1.41)</td><td class="n">2.78 cm</td><td class="n"><b>1.42 cm</b> (1.26–1.60)</td><td class="n">2.38 cm</td></tr>
+<tr><td>Rotation error per step</td><td class="n"><b>0.74°</b></td><td class="n">2.01°</td><td class="n"><b>0.71°</b></td><td class="n">2.22°</td></tr>
+<tr><td>Direction error (median)</td><td class="n">15.6°</td><td class="n">68.1°</td><td class="n">15.4°</td><td class="n">51.2°</td></tr>
+<tr><td>Raw trajectory error (ATE)</td><td class="n"><b>2.09 m</b></td><td class="n">7.10 m</td><td class="n"><b>2.33 m</b></td><td class="n">3.39 m</td></tr>
+<tr><td>Scale-aligned ATE</td><td class="n">1.45 m</td><td class="n">1.68 m</td><td class="n">0.98 m</td><td class="n">1.11 m</td></tr>
+<tr><td>Mean true / predicted step</td><td class="n">2.24 / 2.97 cm</td><td>–</td><td class="n">2.31 / 3.20 cm</td><td>–</td></tr>
+</table>
+<p><b>Main weakness:</b> the test sequences move about half as fast as the development ones (2.2–2.3 cm per step vs 3.9–5.7 cm). The model's steps there are about 35% too long. Directions and rotations are good; distances drift.</p>
+
+<h2>11. Trajectory maps and an honest assessment</h2>
+<p>At your request, all 7 sequences were drawn: ground truth vs model vs reference, top and side view. Each estimate is rigidly aligned to the ground truth, with no scale fitted. Your verdict was <i>"This is not at all good estimation"</i>. That's fair for absolute trajectories:</p>
+<table>
+<tr><th>Sequence</th><th>Path length (longest segment)</th><th>Raw ATE</th><th>Error as % of distance</th></tr>
+<tr><td>seq02</td><td class="n">68 m</td><td class="n">1.5 m</td><td class="n">3.6%</td></tr>
+<tr><td>seq07</td><td class="n">23 m</td><td class="n">0.8 m</td><td class="n">5.2%</td></tr>
+<tr><td>seq04</td><td class="n">44 m</td><td class="n">1.7 m</td><td class="n">7.7%</td></tr>
+<tr><td>seq03 (test)</td><td class="n">23 m</td><td class="n">2.1 m</td><td class="n">9.1%</td></tr>
+<tr><td>seq01</td><td class="n">37 m</td><td class="n">4.0 m</td><td class="n">10.8%</td></tr>
+<tr><td>seq05</td><td class="n">27 m</td><td class="n">4.4 m</td><td class="n">16.3%</td></tr>
+<tr><td>seq06 (test)</td><td class="n">12 m</td><td class="n">2.3 m</td><td class="n">19.9%</td></tr>
+</table>
+<p><b>Why trajectories look worse than the per-step numbers:</b></p>
+<ol>
+<li>500–1,000 steps are chained, and every small error carries forward.</li>
+<li>A <i>constant</i> step-size bias (here, about 35% too long) is the worst case.</li>
+<li>One camera cannot measure distance: small-and-close looks the same as large-and-far, so the model guesses scale from the speeds it saw in training.</li>
+</ol>
+<p>The claim the results support is: it learned real motion from images and clearly beats the reference on unseen data, but it is not accurate enough for navigation on its own.</p>
+<figure><img src="figures/trajectory_maps_all.png"><figcaption>All 7 sequences, longest gap-free segment: ground truth (dashed), model, reference. Development rows use each fold's held-out model; seq03 and seq06 use the final model.</figcaption></figure>
+
+<h2 class="pb">12. Every problem we hit and how it was solved</h2>
+<table>
+<tr><th>#</th><th>Problem</th><th>Cause / how it showed up</th><th>What was done</th><th>Status</th></tr>
+<tr><td>1</td><td>An early message read a frame number as a depth ("starts at 340 m")</td><td>Misreading of a column</td><td>Corrected straight away</td><td class="ok">solved</td></tr>
+<tr><td>2</td><td>Profiling script crashed saving parquet</td><td>pyarrow and fastparquet not installed</td><td>Saved as pickle instead; nothing installed</td><td class="ok">solved</td></tr>
+<tr><td>3</td><td>Time reversal as first written was mathematically wrong</td><td>Negating the 6 numbers is not the inverse of a 3D motion (about 3.5% translation bias)</td><td>Proper inverse (−Rᵀt, −r) with reversed step order; made an optional comparison</td><td class="ok">solved</td></tr>
+<tr><td>4</td><td>Quaternion sign flip in the rules</td><td>Unnecessary for relative rotations</td><td>Removed; unit-length check added instead</td><td class="ok">solved</td></tr>
+<tr><td>5</td><td>Rule to auto-reject large steps</td><td>Could silently delete real motion</td><td>Changed to flag, report and stop; in practice 0 steps tripped it</td><td class="ok">solved</td></tr>
+<tr><td>6</td><td>The claim "motion is along −y in every sequence" was wrong</td><td>seq04 moves mostly along the camera axis</td><td>Kept as a diagnostic only; the convention was proven from the images (6 readings tested)</td><td class="ok">solved</td></tr>
+<tr><td>7</td><td>AprilTags too small to detect</td><td>Tags about 13 px; only 2 of 15 found even when upscaled</td><td>Detect the board's white outline instead</td><td class="ok">solved</td></tr>
+<tr><td>8</td><td>Board detector found nothing in 6 of 7 sequences</td><td>Dark-pixel criterion too strict</td><td>Relaxed it; board found in all 7; false positives checked by eye</td><td class="ok">solved</td></tr>
+<tr><td>9</td><td>KeyError in the scale script</td><td><code>runs.gt</code> called pandas' <code>.gt()</code> method instead of the column</td><td>Used <code>runs["gt"]</code></td><td class="ok">solved</td></tr>
+<tr><td>10</td><td>Two ground-truth versions with different scales</td><td>Pressure check</td><td>New (2021) files used, unmodified; old files dropped</td><td class="ok">solved</td></tr>
+<tr><td>11</td><td>seq01's board measures about 20% larger</td><td>Board triangulation</td><td>Documented; not "fixed"; seq01 kept as agreed; checked in cross-validation (inconclusive)</td><td class="mid">open</td></tr>
+<tr><td>12</td><td>Quality thresholds first chosen using all 7 sequences, including the test sequences</td><td>Caught by Claude on review (test leakage)</td><td>Re-reviewed on development sequences only; kept unchanged, documented</td><td class="ok">solved</td></tr>
+<tr><td>13</td><td>Lens-correction check showed 0.83 px error</td><td>Pixel-centre offset bug (+0.25 instead of −0.25)</td><td>Fixed; error fell to 0.36 px. Edge-straightness test inconclusive, so two-view geometry checks were added</td><td class="ok">solved</td></tr>
+<tr><td>14</td><td>"Featureless" flag actually marked haze, and was very sensitive (3 / 220 / 711 frames)</td><td>Looking at flagged frames</td><td>Renamed <code>low_texture</code>; no frames removed; rebuild verified byte-identical</td><td class="ok">solved</td></tr>
+<tr><td>15</td><td>Speed benchmark took 55 s per step</td><td>Batch of 352 full images swapping on 16 GB memory</td><td>Re-benchmarked at realistic batch sizes (about 3.7 min per epoch)</td><td class="ok">solved</td></tr>
+<tr><td>16</td><td>Frozen layers had batch norm in training mode in the benchmark</td><td>Running statistics would still change</td><td>The model overrides <code>train()</code> to keep them in eval mode; verified unchanged</td><td class="ok">solved</td></tr>
+<tr><td>17</td><td>No rule for scoring overlapping windows</td><td>Raised during design</td><td>Rule fixed before training: latest position in the window, plus tail windows</td><td class="ok">solved</td></tr>
+<tr><td>18</td><td>ResNet download command failed</td><td>Two commands pasted on one line (SyntaxError)</td><td>Ran it on its own; checksum verified; loader refuses any other file</td><td class="ok">solved</td></tr>
+<tr><td>19</td><td>Estimate of image motion (3–6 px) was wrong</td><td>Measured on 4,375 pairs: median 9 px</td><td>Search range widened to ±48 px (design C)</td><td class="ok">solved</td></tr>
+<tr><td>20</td><td>Synthetic rotation check showed about 10° error</td><td>OpenCV's rotation angle has the opposite sign</td><td>Both sides read with the same function</td><td class="ok">solved</td></tr>
+<tr><td>21</td><td>Plan needed 67–106 h; only 48 h, no money</td><td>Budget planning</td><td>Lean plan: fixed epochs, priority queue, gate, deadline guard, 6 h reserve</td><td class="ok">managed</td></tr>
+<tr><td>22</td><td>A stray <code>rm</code> in a smoke-test command touched the checkpoints folder</td><td>Command slip</td><td>Weights re-verified intact by checksum</td><td class="ok">solved</td></tr>
+<tr><td>23</td><td>Pilot 1 barely learned (loss 0.91, near-constant output)</td><td>Raw correlation, no normalisation in the head</td><td>Training-only fit test; cosine correlation and GroupNorm (0.94 → 0.68)</td><td class="ok">solved</td></tr>
+<tr><td>24</td><td>Fit test exceeded the 10-minute tool limit</td><td>Long job in the foreground</td><td>Moved to the background; results saved as they finished, so reruns skip done work</td><td class="ok">solved</td></tr>
+<tr><td>25</td><td>Pilot 2 crashed at once ("cannot import name Queue")</td><td>Our file <code>train/queue.py</code> shadowed Python's own <code>queue</code> module</td><td>Renamed to <code>run_queue.py</code>; cache cleared</td><td class="ok">solved</td></tr>
+<tr><td>26</td><td>Queue failed at start: log file not found</td><td>Relative path</td><td>Restarted with absolute paths</td><td class="ok">solved</td></tr>
+<tr><td>27</td><td>Fanless Mac throttling (epochs slowed from 154 s to about 260 s)</td><td>Heat</td><td><code>caffeinate</code>, plugged in, lid open, hard surface; deadline guard used 3.4 min per epoch</td><td class="ok">managed</td></tr>
+<tr><td>28</td><td>Background monitors expired every 30 min</td><td>Tool limit</td><td>Relied on task-completion notices instead</td><td class="ok">managed</td></tr>
+<tr><td>29</td><td>Limited Claude credits, no reset before the deadline</td><td>Usage check (48% used)</td><td>Overnight monitoring stopped; the queue ran unattended</td><td class="ok">managed</td></tr>
+<tr><td>30</td><td>Confidence intervals meaningless for tiny flag groups</td><td>Bootstrap on fewer than 40 steps</td><td>Shown as "too few for an interval"</td><td class="ok">solved</td></tr>
+<tr><td>31</td><td>Scale factor s misleading when directions are poor</td><td>s uses the dot product, so bad directions shrink it</td><td>Added the step-size ratio (true / predicted mean step)</td><td class="ok">solved</td></tr>
+<tr><td>32</td><td>Correlation model overfit and failed the gate (1 of 5)</td><td>Training loss 0.46, held-out error at reference level</td><td>Switched to the displacement-field model under the same rules; flagged as chosen after seeing development results</td><td class="ok">solved</td></tr>
+<tr><td>33</td><td>No PDF tools (reportlab, pandoc, wkhtmltopdf missing)</td><td>Environment</td><td>HTML rendered to PDF with headless Brave; checked by page and image count</td><td class="ok">solved</td></tr>
+<tr><td>34</td><td>Time estimates for the second model slipped</td><td>Throttling and fold size</td><td>Re-estimated; results arrived 06:18, well before the reserve</td><td class="ok">managed</td></tr>
+<tr><td>35</td><td>Old queue ended with exit code 144</td><td>Expected: the new queue stopped it on purpose (patterns pre-tested so they couldn't hit seed-0 runs)</td><td>Partial seed-1 folder removed</td><td class="ok">solved</td></tr>
+<tr><td>36</td><td>Gate file read as empty</td><td>Read while it was still being written</td><td>Re-read: complete, passed = true, 4 of 5</td><td class="ok">solved</td></tr>
+<tr><td>37</td><td>No reference score on the test sequences</td><td>Only development references existed</td><td><code>test_reference.py</code> added, with the same metrics and the development mean</td><td class="ok">solved</td></tr>
+<tr><td>38</td><td>Trajectory maps only drawn at the very end</td><td>Not planned earlier</td><td>Drawn for all 7 sequences; vertical axis labelled "z (m)" because its direction is not confirmed</td><td class="mid">late</td></tr>
+<tr><td>39</td><td>Trajectories drift 4–20% of distance</td><td>Step-size bias, error accumulation, one-camera scale ambiguity</td><td>Documented. Fix would be EKF with IMU and pressure (you declined) or speed augmentation</td><td class="mid">open</td></tr>
+<tr><td>40</td><td>Process mistake: speed sensitivity was visible in cross-validation (ratios 0.96–1.58), but we didn't act on it</td><td>Treated passing the gate as "done"</td><td>Recorded as a lesson; speed augmentation was justifiable from development data alone</td><td class="mid">lesson</td></tr>
+</table>
+
+<h2>13. How the plan changed, and why</h2>
+<table>
+<tr><th>Change</th><th>Why</th></tr>
+<tr><td>Archaeological sites, IMU, magnetometer and pressure dropped as inputs</td><td>Your scope decision</td></tr>
+<tr><td>Pressure allowed for validation only</td><td>To check the ground-truth scale without letting it into the model</td></tr>
+<tr><td>Filter comparison dropped; all windows kept</td><td>The model must handle haze; the filters removed too little to measure</td></tr>
+<tr><td>Design A changed to design C</td><td>Real motion is larger than assumed; 1/4 resolution is more precise</td></tr>
+<tr><td>Full plan cut to a 48 h priority queue with a gate and a reserve</td><td>No money, 48 h, one Mac</td></tr>
+<tr><td>Raw correlation changed to cosine correlation and GroupNorm</td><td>Pilot 1 underfit; chosen by a training-only test</td></tr>
+<tr><td>Second seed, CLAHE and time reversal replaced by the displacement-field model</td><td>The correlation model overfit and failed the gate</td></tr>
+<tr><td>Final model and test run after the gate passed</td><td>Your approval</td></tr>
+<tr><td>EKF extension and speed augmentation not done</td><td>You declined ("No, stop here")</td></tr>
+</table>
+
+<h2>14. Environment, tools and run times</h2>
+<ul>
+<li><b>Machine:</b> MacBook Air M5 (fanless), 16 GB, training on the Apple GPU (PyTorch MPS).</li>
+<li><b>Software:</b> project virtual environment with PyTorch, torchvision, OpenCV, SciPy, pandas and matplotlib. No packages were installed during the project; missing tools were worked around.</li>
+<li><b>How training ran:</b>
+<ul>
+<li>Background jobs under <code>caffeinate</code>, checkpointing every epoch so a run can resume.</li>
+<li>Settings: AdamW, learning rate 1e-4, weight decay 1e-4, batch 4 windows, gradient clipping 1.0, MSE loss on standardised targets, light brightness and contrast augmentation.</li>
+</ul></li>
+</ul>
+<table>
+<tr><th>Run</th><th>Epochs</th><th>Training loss (start → end)</th><th>Time</th></tr>
+<tr><td>Pilot 1 (raw correlation, fold 7)</td><td class="n">7</td><td class="n">1.01 → 0.91</td><td class="n">0.4 h</td></tr>
+<tr><td>Pilot 2 / correlation model fold 7</td><td class="n">30</td><td class="n">1.01 → 0.46</td><td class="n">1.6 h</td></tr>
+<tr><td>Correlation model folds 1, 2, 4, 5</td><td class="n">30 each</td><td class="n">1.0 → 0.45–0.61</td><td class="n">1.2–1.5 h each</td></tr>
+<tr><td>Displacement-field folds 1, 2, 4, 5, 7</td><td class="n">30 each</td><td class="n">1.0 → 0.19–0.28</td><td class="n">0.9–1.6 h each</td></tr>
+<tr><td>Final model (all 5 development sequences)</td><td class="n">30</td><td class="n">1.00 → 0.20</td><td class="n">1.3 h</td></tr>
+<tr><td><b>Total training</b></td><td></td><td></td><td class="n"><b>about 15.5 h</b></td></tr>
+</table>
+
+<h2>15. What is still open</h2>
+<ul>
+<li><b>seq01 scale:</b> the board is about 20% larger there, unexplained. The board's real size is unknown.</li>
+<li><b>Step-size bias:</b> the model inherits the training speeds; the test sequences are slower.</li>
+<li><b>Trajectory drift:</b> 4–20% of distance, too much for navigation on its own.</li>
+<li><b>One seed only:</b> run-to-run variation is unmeasured.</li>
+<li><b>Easier test data:</b> the test sequences have no haze or glare flags, so they are easier than parts of the development data.</li>
+<li><b>Test data now used:</b> seq03 and seq06 have been seen, so any later change tested on them would give optimistic numbers.</li>
+<li><b>Not tried:</b> CLAHE and time reversal (cut by the gate, then by time).</li>
+</ul>
+
+<h2>16. Lessons</h2>
+<ol>
+<li><b>A test set is used once.</b> Every decision came from cross-validation; the test was touched only at the end.</li>
+<li><b>Always have a dumb baseline.</b> The first model's loss went down, but "always predict the average" showed it had learned almost nothing.</li>
+<li><b>With little data, build the geometry in.</b> Letting a fixed matching step compute pixel motion beat letting the network learn everything.</li>
+<li><b>Good per-step error ≠ good trajectory.</b> Small, consistent errors add up over hundreds of steps; always report both.</li>
+<li><b>One camera can't measure distance.</b> Scale comes from training speeds unless another sensor (IMU, pressure) supplies it.</li>
+<li><b>Read the warning signs, not just the pass/fail.</b> The spread in step-size ratio was visible before the test.</li>
+<li><b>Consecutive steps aren't independent.</b> Use a block bootstrap for confidence intervals.</li>
+<li><b>Write the rules before the results.</b> The gate and the stop rules prevented moving the goalposts.</li>
+<li><b>Look at the pictures early.</b> Trajectory maps during development would have shown the drift days sooner.</li>
+<li><b>One seed is one sample.</b> Use at least three when time allows.</li>
+</ol>
+<p><b>Most useful next step if the work continues:</b> fuse the model with the IMU and pressure in an extended Kalman filter (about 8–12 h). That fixes depth and constrains speed, which targets the main weakness directly.</p>
+
+<h2>17. Files</h2>
+<table>
+<tr><th>What</th><th>Where</th></tr>
+<tr><td>Stage reports</td><td><code>data/processed/harbor/stage1/STAGE1_REPORT.md</code>, <code>SCALE_INVESTIGATION.md</code>, <code>stage2/STAGE2_REPORT.md</code>, <code>design_check/DESIGN_CHECK.md</code></td></tr>
+<tr><td>Plan and rules (written before results)</td><td><code>data/processed/harbor/stage3/PLAN.md</code></td></tr>
+<tr><td>Cross-validation report</td><td><code>data/processed/harbor/stage3/CV_REPORT.md</code></td></tr>
+<tr><td>Preprocessing code</td><td><code>preprocessing/</code> (stage 1 and 2 scripts)</td></tr>
+<tr><td>Model</td><td><code>model/cnn_lstm.py</code> (<code>CNNLSTM</code>, <code>FlowCNNLSTM</code>)</td></tr>
+<tr><td>Training and evaluation</td><td><code>train/run.py</code>, <code>evaluate.py</code>, <code>references.py</code>, <code>run_queue.py</code>, <code>run_flow_queue.py</code>, <code>test_reference.py</code></td></tr>
+<tr><td>Run outputs</td><td><code>data/processed/harbor/stage3/runs/</code> (one folder per run)</td></tr>
+<tr><td>Reports</td><td><code>reports/project_report_2026-11-03.pdf</code> (progress), <code>reports/final_report_2026-11-04.pdf</code> (final), this document</td></tr>
+</table>
+
+</body></html>
