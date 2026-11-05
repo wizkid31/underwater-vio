@@ -1,10 +1,10 @@
-"""Error-state EKF for the AQUALOC Harbor robot from its own sensors only (no camera, no COLMAP).
+"""Visual-inertial error-state EKF for the AQUALOC Harbor robot (no COLMAP, no CNN-LSTM).
 
 Sensors: IMU (gyroscope + accelerometer, about 197 Hz) for prediction; pressure depth
-(about 5-10 Hz) as a measurement. Magnetometer heading is implemented but switched off
-(use_mag, see SETTINGS). Variant "speed_prior" adds a
-weak zero-velocity pseudo-measurement at 4 Hz, which encodes "the robot moves slowly"
-(development sequences: median about 0.15-0.2 m/s).
+(about 5-10 Hz); classical two-view geometry between keyframes (ekf/vision.py) for the gyro
+bias and the direction of travel. Magnetometer heading is implemented but switched off
+(use_mag, see SETTINGS). One camera gives no distance, so variant "vio_speed" adds a
+typical-speed prior on |v|; "vio_free" has none (and runs off).
 
 State: position p and velocity v in the world frame W (z up, gravity -g e_z), attitude R_WB
 (body = IMU frame), gyro bias bg, accelerometer bias ba. Error state (15): dp, dv, dtheta
@@ -35,16 +35,24 @@ SETTINGS = dict(
     # Development sequences: median |accelerometer| 9.65-9.68 m/s^2 (sensor reads ~1.5% low).
     gravity=9.669,
     # Magnetometer hard-iron offset (uT), sphere fit on development data; residual spread about +-15%.
-    # use_mag=False: on the development sequences the magnetometer made rotation worse (per-step
-    # error 0.90 deg with it vs 0.25 deg without; heading at the end 108 vs 74 deg), because the
-    # harbour's metal distorts the field. Decided before running seq03/seq06.
+    # use_mag=False: in a check on the development sequences the magnetometer made rotation worse
+    # (per-step error 0.90 deg with it vs 0.25 deg without), because the harbour's metal distorts
+    # the field. Decided before running seq03/seq06.
     use_mag=False,
     mag_offset=np.array([0.2, 4.2, 22.9]), mag_sigma_deg=15.0, mag_gate_deg=45.0, mag_rate_hz=5.0,
     # Pressure: stage-1 fit residual 2-5 cm.
     depth_sigma=0.05,
-    # Weak "moves slowly" prior (variant speed_prior only).
-    speed_sigma=0.25, speed_rate_hz=4.0,
+    speed_rate_hz=4.0,
     init_seconds=1.0,
+    # Visual-inertial variants (images via ekf/vision.py; no COLMAP, no CNN). From seq07 checks:
+    # direction of travel median error 7 deg (with outliers, hence a chi-square gate); rotation
+    # median 0.56 deg per 0.25 s step, used only to estimate the gyro bias.
+    vis_dir_sigma_deg=10.0, vis_rot_sigma_deg=0.6, vis_gate_chi2=11.34, vis_min_speed=0.02,
+    vis_min_flow_px=6.0,
+    # Typical-speed prior for the scale (variant vio_speed). Chosen on the development sequences:
+    # 0.17 +- 0.10 m/s (median moving speed) made paths 16-43% too long because the robot also
+    # hovers; 0.12 +- 0.05 gave the lowest development errors (mean end-point 6.4 vs 10.7 m).
+    speed_mean=0.12, speed_mag_sigma=0.05,
 )
 
 
@@ -75,7 +83,9 @@ def heading(R, m_b):
     return np.arctan2(m[1], m[0])
 
 
-def run(seq, variant="speed_prior", S=SETTINGS):
+def run(seq, variant="vio_speed", S=SETTINGS):
+    if variant not in ("vio_speed", "vio_free"):
+        raise ValueError(f"unknown variant {variant}")
     D = load(seq)
     t, w, a = D["t"], D["w"], D["a"]
     g = np.array([0, 0, -S["gravity"]])
@@ -92,16 +102,32 @@ def run(seq, variant="speed_prior", S=SETTINGS):
                 + [0.02 ** 2] * 3 + [0.15 ** 2] * 3)
     depth0 = D["dep"][0]
 
-    def update(H, r, Rn):
+    def update(H, r, Rn, gate=None):
         nonlocal p, v, R, bg, ba, P
         S_ = H @ P @ H.T + Rn
-        K = P @ H.T @ np.linalg.inv(S_)
+        Si = np.linalg.inv(S_)
+        if gate is not None and r @ Si @ r > gate:
+            return False
+        K = P @ H.T @ Si
         dx = K @ r
         p, v = p + dx[0:3], v + dx[3:6]
         R = Rot.from_rotvec(dx[6:9]).as_matrix() @ R
         bg, ba = bg + dx[9:12], ba + dx[12:15]
         I_KH = np.eye(15) - K @ H
         P = I_KH @ P @ I_KH.T + K @ Rn @ K.T
+        return True
+
+    # Visual measurements: one event per image pair, applied when
+    # the IMU clock reaches frame b. Needs the attitude at frame a, recorded on the way.
+    R_bc = T_IMU_CAM[:3, :3]
+    R_at = {}
+    V = pd.read_csv(ROOT / "data" / "processed" / "harbor" / "ekf" / f"vision_seq{seq:02d}.csv")
+    V = V[V.ok & V.frame_a.isin(D["frame_t"].keys()) & V.frame_b.isin(D["frame_t"].keys())]
+    vis = sorted((D["frame_t"][r.frame_b], D["frame_t"][r.frame_a], r) for r in V.itertuples())
+    key_t = sorted(D["frame_t"][f] for f in D["frame_t"] if f % 5 == 0)
+    gyro_cum = np.vstack([np.zeros(3), np.cumsum(w[:-1] * (np.diff(t)[:, None] / 1e9), 0)])
+    vi, ki = 0, 0
+    stats = dict(dir_used=0, dir_gated=0, bias_used=0, bias_gated=0)
 
     di, mi = 0, 0
     next_mag, next_speed = t0, t0
@@ -139,14 +165,42 @@ def run(seq, variant="speed_prior", S=SETTINGS):
             if abs(r) < np.radians(S["mag_gate_deg"]):
                 H = np.zeros((1, 15)); H[0, 8] = 1
                 update(H, np.array([r]), np.array([[np.radians(S["mag_sigma_deg"]) ** 2]]))
-        if variant == "speed_prior" and tk >= next_speed:
+        # Typical-speed prior on |v| (scale for the camera's direction-only information).
+        if variant == "vio_speed" and tk >= next_speed:
             next_speed = tk + 1e9 / S["speed_rate_hz"]
-            H = np.zeros((3, 15)); H[:, 3:6] = np.eye(3)
-            update(H, -v, np.eye(3) * S["speed_sigma"] ** 2)
+            sp = np.linalg.norm(v)
+            if sp > 1e-3:
+                H = np.zeros((1, 15)); H[0, 3:6] = v / sp
+                update(H, np.array([S["speed_mean"] - sp]), np.array([[S["speed_mag_sigma"] ** 2]]))
+        while ki < len(key_t) and key_t[ki] <= tk:
+            R_at[key_t[ki]] = R.copy(); ki += 1
+        while vi < len(vis) and vis[vi][0] <= tk:
+            tb, ta, r = vis[vi]; vi += 1
+            if ta not in R_at:
+                continue
+            ia, ib = np.searchsorted(t, [ta, tb])
+            dtv = (t[ib] - t[ia]) / 1e9
+            if dtv <= 0:
+                continue
+            # (a) Gyro bias: mean gyro over the pair minus the image rotation rate (body frame).
+            w_vis = R_bc @ np.array([r.rx, r.ry, r.rz]) / dtv
+            H = np.zeros((3, 15)); H[:, 9:12] = np.eye(3)
+            z = (gyro_cum[ib] - gyro_cum[ia]) / dtv - w_vis
+            ok = update(H, z - bg, np.eye(3) * (np.radians(S["vis_rot_sigma_deg"]) / dtv) ** 2, S["vis_gate_chi2"])
+            stats["bias_used" if ok else "bias_gated"] += 1
+            # (b) Direction of travel: unit displacement (camera frame a) vs unit velocity (world).
+            sp = np.linalg.norm(v)
+            if sp < S["vis_min_speed"] or r.flow_px < S["vis_min_flow_px"]:
+                continue
+            d_w = R_at[ta] @ R_bc @ np.array([r.dx, r.dy, r.dz])
+            u = v / sp
+            H = np.zeros((3, 15)); H[:, 3:6] = (np.eye(3) - np.outer(u, u)) / sp
+            ok = update(H, d_w - u, np.eye(3) * np.radians(S["vis_dir_sigma_deg"]) ** 2, S["vis_gate_chi2"])
+            stats["dir_used" if ok else "dir_gated"] += 1
         out_t.append(tk); out_R.append(R.copy()); out_p.append(p.copy())
         out_sd.append(np.sqrt(np.diag(P)[[0, 1, 2, 8]]))
     return dict(t=np.array(out_t), R=np.array(out_R), p=np.array(out_p), sd=np.array(out_sd),
-                frame_t=D["frame_t"], bg=bg, ba=ba)
+                frame_t=D["frame_t"], bg=bg, ba=ba, stats=stats)
 
 
 def camera_poses(res, frames):

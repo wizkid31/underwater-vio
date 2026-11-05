@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Visual-Inertial EKF Report</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.3pt; line-height: 1.45; color: #1b1f24; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  h2 { font-size: 13.5pt; margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #2a6f97; color: #12344d; }
+  .sub { color: #5b6470; margin-bottom: 14px; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 9.2pt; }
+  tr { page-break-inside: avoid; }
+  th, td { border: 1px solid #cfd6de; padding: 3px 6px; text-align: left; vertical-align: top; }
+  th { background: #eef3f7; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .box { border: 1px solid #cfd6de; border-left: 5px solid #2a6f97; background: #f6f9fb; padding: 8px 12px; margin: 8px 0 12px; page-break-inside: avoid; }
+  .ok { color: #2d6a4f; font-weight: 600; } .bad { color: #c1121f; font-weight: 600; } .mid { color: #b06a00; font-weight: 600; }
+  img { width: 100%; margin: 4px 0; page-break-inside: avoid; }
+  ul, ol { margin: 4px 0 8px 18px; padding: 0; } li { margin: 2px 0; }
+  .small { font-size: 9pt; color: #5b6470; }
+  .pb { page-break-before: always; }
+  code { font-size: 8.8pt; background: #eef3f7; padding: 0 3px; }
+</style></head><body>
+
+<h1>Kalman Filter from Images, IMU and Pressure</h1>
+<div class="sub">Visual-inertial EKF · no COLMAP, no CNN-LSTM · AQUALOC Harbor seq03 and seq06 · 5 November 2026</div>
+
+<div class="box">
+<b>At a glance</b>
+<ul>
+<li><b>What:</b> an extended Kalman filter (EKF) that estimates the robot's path from classical image matching, the IMU and the pressure sensor. COLMAP is used only to score the result, and the CNN-LSTM is not involved.</li>
+<li><b>Result:</b> <span class="ok">the best trajectories in the project</span>.
+<ul>
+<li>End-point error <b>2.75 m / 0.98 m</b>, against the CNN-LSTM's 7.81 / 7.98 m.</li>
+<li>Heading error at the end <b>3° / 5°</b>, against 163° / 173°.</li>
+<li>Path error (same start) <b>1.67 / 0.64 m</b>, against 2.99 / 4.72 m.</li>
+</ul></li>
+<li><b>Why it works:</b> the gyroscope gives precise short-term rotation, and the images correct its slow bias. That removes the heading drift that ruined the CNN-LSTM's paths. The images also give the direction of travel, and pressure gives depth.</li>
+<li><b>Remaining weakness: distance.</b> One camera gives no scale, and this accelerometer is too noisy to supply it. Distance comes from a typical-speed assumption fixed on the development sequences, so the paths are <b>about 1.4× too long</b> on the slower test runs, like the CNN-LSTM's 1.3–1.4×.</li>
+</ul>
+</div>
+
+<h2>1. How it was done</h2>
+<table>
+<tr><th>Part</th><th>What was done</th></tr>
+<tr><td>Sensor check</td><td>
+<ul>
+<li>IMU and magnetometer at about 197 Hz, with no gaps or repeated timestamps.</li>
+<li>0–2 bad depth readings per sequence, removed.</li>
+<li>The accelerometer reads gravity about 1.5% low, and the robot is already moving at the start.</li>
+<li>IMU-to-camera transform and time offset from the calibration file; a gyro-only check confirmed the offset.</li>
+</ul></td></tr>
+<tr><td>Images (classical, no learning)</td><td>
+<ul>
+<li>For every pair of frames 0.25 s apart: contrast enhancement (CLAHE), SIFT features, ratio test, fisheye undistortion with the calibration file, then essential matrix with RANSAC.</li>
+<li>Gives the relative rotation and the <i>direction</i> of travel, but not its length.</li>
+<li>Steps estimated: 92% on seq03 and seq06 (43–91% on development sequences; seq01 is the haziest).</li>
+<li>Checked on seq07 against COLMAP: direction median 7° (with outliers), rotation median 0.56°.</li>
+</ul></td></tr>
+<tr><td>Filter</td><td>
+<ul>
+<li>15-state error-state EKF: position, velocity, attitude, gyro bias, accelerometer bias.</li>
+<li>The IMU drives the prediction; pressure updates depth.</li>
+<li><b>Image rotation</b> is used only to estimate the gyro bias, since the gyro itself is more precise per step.</li>
+<li><b>Image direction</b> updates the direction of the velocity.</li>
+<li>Outlying image measurements are rejected by a chi-square gate: 8–9% were rejected on the test sequences.</li>
+</ul></td></tr>
+<tr><td>Scale (distance)</td><td>
+<ul>
+<li>Nothing in this data measures horizontal distance: no stereo camera, no speed sensor (DVL), and the accelerometer is too noisy.</li>
+<li>Variant <i>vio_speed</i> adds a typical-speed assumption, |v| ≈ 0.12 ± 0.05 m/s. Variant <i>vio_free</i> has none.</li>
+</ul></td></tr>
+<tr><td>Decided on development data only</td><td>
+<ul>
+<li>All settings were fixed on sequences 1, 2, 4, 5 and 7, then seq03 and seq06 were run <b>once</b>.</li>
+<li>Magnetometer switched off: distorted by the harbour's metal, it made rotation worse.</li>
+<li>Speed setting: 0.17 m/s made development paths 16–43% too long because the robot also hovers; 0.12 ± 0.05 gave the lowest development errors.</li>
+</ul></td></tr>
+<tr><td>Scoring</td><td>Every path starts at the first keyframe camera's position and heading, with no alignment afterwards. COLMAP poses are used only here.</td></tr>
+</table>
+
+<h2 class="pb">2. Results on seq03 and seq06 (run once)</h2>
+<table>
+<tr><th>Measure (seq03 / seq06)</th><th>EKF: images + IMU + pressure</th><th>CNN-LSTM</th></tr>
+<tr><td>End-point error</td><td class="n ok">2.75 / 0.98 m</td><td class="n">7.81 / 7.98 m</td></tr>
+<tr><td>Path error, RMSE (same start)</td><td class="n ok">1.67 / 0.64 m</td><td class="n">2.99 / 4.72 m</td></tr>
+<tr><td>Trajectory error after rigid fit (ATE)</td><td class="n ok">0.60 / 0.52 m</td><td class="n">2.09 / 2.33 m</td></tr>
+<tr><td>Heading error at the end</td><td class="n ok">2.7° / 5.4°</td><td class="n">163° / 173°</td></tr>
+<tr><td>Rotation error per step</td><td class="n ok">0.15° / 0.19°</td><td class="n">0.74° / 0.71°</td></tr>
+<tr><td>Translation error per step</td><td class="n">1.46 / 1.75 cm</td><td class="n ok">1.30 / 1.42 cm</td></tr>
+<tr><td>z (≈ depth) error, RMSE</td><td class="n ok">0.29 / 0.08 m</td><td class="n">1.41 / 0.55 m</td></tr>
+<tr><td>Path length vs true (scale)</td><td class="n mid">1.41× / 1.45×</td><td class="n mid">1.33× / 1.38×</td></tr>
+</table>
+<p class="small">A "never moves" guess scores 3.23 / 2.39 m path error, so the filter's 1.67 / 0.64 m is real tracking, not luck. Without the speed assumption it runs off by 2–4 km: one camera and this accelerometer give no usable distance.</p>
+
+<img src="figures/ekf_vio_paths_test.png" alt="Visual-inertial EKF vs CNN-LSTM vs COLMAP on seq03 and seq06">
+<p class="small">Left: top view from a shared start. Middle: distance from the true position over time; the image-based filter's error grows slowly because its heading stays right. Right: z against time.</p>
+<img src="figures/ekf_xyz_time_test.png" alt="x, y and z against time: EKF vs CNN-LSTM vs COLMAP">
+<p class="small">x, y and z against time, all from the same start with no alignment. The EKF follows the ground truth on all three axes on seq06. On seq03 it tracks y and z, but x drifts after about 200 s. Peaks that overshoot (for example seq03 y) are the distance overestimate: the paths are about 1.4× too long. z stays close throughout because pressure measures it.</p>
+
+<h2>3. What this means</h2>
+<ul>
+<li><b>Heading was the main problem, and this fixes it.</b> The CNN-LSTM's paths failed mainly because small rotation errors added up. Here the gyroscope gives precise rotation, and the image rotations correct its slow bias. Heading ends within 3–5° instead of 160–170° off.</li>
+<li><b>Distance is the remaining weakness for every method here.</b> Both the CNN-LSTM and this filter take their scale from what the development sequences looked like, and both overestimate on the slower test runs by about 1.3–1.45×. Fixing this needs a sensor that measures distance (stereo camera, DVL, known altitude) or a better speed model.</li>
+<li><b>Per step, the CNN-LSTM is still slightly better at translation</b> (1.30 vs 1.46 cm). Combining the CNN-LSTM's step size with this filter's rotation could improve both, but that's fusion, which this comparison deliberately avoids.</li>
+<li><b>Development sequences gave a similar picture:</b> heading at the end 6–23°, and end-point errors of 4.6–9.8 m, against the CNN-LSTM's 7.9–16.8 m. The filter was better in 4 of 5; seq04 (the fastest) was worse, 9.8 vs 7.9 m. So the test result is not a fluke, though seq03 and seq06 are clearer than average (92% of image pairs matched).</li>
+</ul>
+
+<h2>4. Limitations</h2>
+<ul>
+<li><b>Scale is assumed, not measured.</b> A robot moving at an unusual speed will get the wrong distance.</li>
+<li><b>Haze:</b> on hazy sequences fewer image pairs match (seq01: 43%), so the filter leans more on the IMU.</li>
+<li><b>Not a full visual-inertial system:</b> it uses pairs of frames, not feature tracks over many frames, and has no loop closure.</li>
+<li><b>Simplifications:</b> the pressure sensor's offset from the IMU is ignored, and the start tilt is approximate (the robot is already moving).</li>
+<li><b>Test sequences seen before:</b> seq03 and seq06 were used for the CNN-LSTM result. These filters' settings were all fixed on development data first, and they were run on 3 and 6 once.</li>
+</ul>
+
+<h2>5. Files and reproduction</h2>
+<table>
+<tr><th>What</th><th>Where</th></tr>
+<tr><td>Image matching</td><td><code>python ekf/vision.py 1 2 3 4 5 6 7</code> → <code>data/processed/harbor/ekf/vision_seqXX.csv</code></td></tr>
+<tr><td>Filter</td><td><code>ekf/ekf.py</code> (all settings and the reasons for them in <code>SETTINGS</code>)</td></tr>
+<tr><td>Scoring</td><td><code>python ekf/evaluate_ekf.py --test</code>; <code>--dev</code> for development sequences</td></tr>
+<tr><td>Figures</td><td><code>python ekf/make_ekf_figures.py</code> → <code>reports/figures/ekf_vio_paths_test.png</code>, <code>ekf_xyz_time_test.png</code></td></tr>
+</table>
+</body></html>

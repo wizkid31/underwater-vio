@@ -53,6 +53,7 @@ On those it clearly beats the "always predict the average step" reference: about
 <li>The second model (displacement field)</li>
 <li>Final model and the one-time test</li>
 <li>Trajectory maps and an honest assessment</li>
+<li>Kalman filter from images, IMU and pressure</li>
 <li>Every problem we hit and how it was solved</li>
 <li>How the plan changed, and why</li>
 <li>Environment, tools and run times</li>
@@ -90,6 +91,12 @@ On those it clearly beats the "always predict the average step" reference: about
 <li>Test reference added.</li>
 <li>EKF extension offered; you declined ("No, stop here").</li>
 <li>Trajectory maps for all 7 sequences; honest assessment; this history.</li>
+</ul></td></tr>
+<tr><td>5 Nov</td><td>
+<ul>
+<li>Rotation diagnostic: heading drift, not step size, is the main cause of trajectory error.</li>
+<li>Position-against-time graphs.</li>
+<li>Visual-inertial EKF (images + IMU + pressure, classical matching, no COLMAP or CNN): settings fixed on development data, run once on 3 and 6.</li>
 </ul></td></tr>
 </table>
 <p class="small">Two side tasks happened in the same chat but are not part of this project: a review of the UVVID project's PDF, and a gesture-control review presentation (in its own session).</p>
@@ -351,7 +358,51 @@ On those it clearly beats the "always predict the average step" reference: about
 <figure><img src="figures/trajectory_maps_all.png"><figcaption>All 7 sequences, longest gap-free segment, both paths starting from the same point and heading (no alignment): ground truth (dashed) and model. Development rows use each fold's held-out model; seq03 and seq06 use the final model.</figcaption></figure>
 <figure><img src="figures/xyz_time_all.png"><figcaption>Position against time, start-anchored as above. Axes are those of the first camera; it looks down, so z is roughly the depth direction. The model tracks the ground truth closely for the first 15&ndash;100 s (depending on the sequence and axis), then drifts away as the heading error builds up. The large z drift on some sequences is tilt error turning horizontal motion into apparent vertical motion; pressure would fix this directly. Development rows use each fold's held-out model; seq03 and seq06 use the final model.</figcaption></figure>
 
-<h2 class="pb">12. Every problem we hit and how it was solved</h2>
+<h2 class="pb">12. Kalman filter from images, IMU and pressure</h2>
+<p>At your request, an extended Kalman filter (EKF) estimates the path from the images, the IMU and the pressure sensor, without COLMAP (used only for scoring) and without the CNN-LSTM. Full details are in <code>reports/ekf_report_2026-11-05.pdf</code>.</p>
+<ul>
+<li><b>Images:</b>
+<ul>
+<li>For each pair of frames 0.25 s apart: contrast enhancement, SIFT, fisheye undistortion with the calibration file, then essential matrix with RANSAC.</li>
+<li>Gives rotation and direction of travel, not distance.</li>
+<li>Steps estimated: 92% on the test sequences, 43–91% on development (seq01 is the haziest).</li>
+</ul></li>
+<li><b>Sensor preparation (new):</b>
+<ul>
+<li>IMU at about 197 Hz, with no gaps or repeated timestamps.</li>
+<li>0–2 bad depth readings per sequence, removed.</li>
+<li>IMU-to-camera transform and time offset from the calibration file.</li>
+<li>Magnetometer switched off: the harbour's metal distorts it.</li>
+</ul></li>
+<li><b>In the filter</b> (15-state error-state EKF):
+<ul>
+<li>The gyroscope gives rotation, and image rotations estimate its slow bias.</li>
+<li>Image directions update the direction of the velocity, with an outlier gate.</li>
+<li>Pressure gives depth.</li>
+<li>A typical-speed assumption gives distance, because nothing here measures it.</li>
+</ul></li>
+<li><b>Decided on development data:</b>
+<ul>
+<li>Speed 0.12 ± 0.05 m/s. 0.17 made paths 16–43% too long, because the robot also hovers.</li>
+<li>Without the speed assumption the path runs off by kilometres.</li>
+</ul></li>
+</ul>
+<table>
+<tr><th>Measure (seq03 / seq06)</th><th>EKF: images + IMU + pressure</th><th>CNN-LSTM</th></tr>
+<tr><td>End-point error (same start)</td><td class="n ok">2.75 / 0.98 m</td><td class="n">7.81 / 7.98 m</td></tr>
+<tr><td>Path error, RMSE (same start)</td><td class="n ok">1.67 / 0.64 m</td><td class="n">2.99 / 4.72 m</td></tr>
+<tr><td>Heading error at the end</td><td class="n ok">2.7° / 5.4°</td><td class="n">163° / 173°</td></tr>
+<tr><td>Path length vs true</td><td class="n mid">1.41× / 1.45×</td><td class="n mid">1.33× / 1.38×</td></tr>
+</table>
+<ul>
+<li><b>Best trajectories in the project.</b> Heading stays within 3–5°, which removes the main cause of the CNN-LSTM's drift.</li>
+<li><b>Development sequences agree:</b> better than the CNN-LSTM in 4 of 5, worse on seq04 (9.8 vs 7.9 m).</li>
+<li><b>Remaining weakness: distance.</b> Paths are about 1.4× too long on the slower test runs, like the CNN-LSTM. Fixing it needs a sensor that measures distance, or a better speed model.</li>
+</ul>
+<figure><img src="figures/ekf_vio_paths_test.png"><figcaption>seq03 and seq06 from a shared start: COLMAP, CNN-LSTM and the EKF (images + IMU + pressure); distance from the true position over time; z against time.</figcaption></figure>
+<figure><img src="figures/ekf_xyz_time_test.png"><figcaption>x, y and z against time, all from the same start with no alignment. The EKF follows the ground truth on all three axes on seq06. On seq03 it tracks y and z, but x drifts after about 200 s. Peaks that overshoot (for example seq03 y) are the distance overestimate: the paths are about 1.4× too long. z stays close throughout because pressure measures it.</figcaption></figure>
+
+<h2 class="pb">13. Every problem we hit and how it was solved</h2>
 <table>
 <tr><th>#</th><th>Problem</th><th>Cause / how it showed up</th><th>What was done</th><th>Status</th></tr>
 <tr><td>1</td><td>An early message read a frame number as a depth ("starts at 340 m")</td><td>Misreading of a column</td><td>Corrected straight away</td><td class="ok">solved</td></tr>
@@ -395,9 +446,12 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td>39</td><td>Trajectories drift: 4–20% of distance after best-fit alignment, 26–91% at the end point from a shared start</td><td>Mainly accumulated rotation error (heading drift), shown by a diagnostic; step-size bias plays a smaller part</td><td>Documented. Fix would be EKF with IMU and pressure (you declined) or speed augmentation</td><td class="mid">open</td></tr>
 <tr><td>40</td><td>Process mistake: speed sensitivity was visible in cross-validation (ratios 0.96–1.58), but we didn't act on it</td><td>Treated passing the gate as "done"</td><td>Recorded as a lesson; speed augmentation was justifiable from development data alone</td><td class="mid">lesson</td></tr>
 <tr><td>41</td><td>My first explanation of the drift (step-size bias) was wrong</td><td>Diagnostic: rebuilding paths with the true rotations, or the true step sizes, one at a time</td><td>Corrected everywhere: heading drift from accumulated rotation error is the main cause</td><td class="ok">corrected</td></tr>
+<tr><td>42</td><td>Magnetometer field strength varied ±40% (harbour metal)</td><td>Sensor check</td><td>Offset calibration on development data (±15% left); it still made rotation worse in a development check, so switched off before the test</td><td class="ok">solved</td></tr>
+<tr><td>43</td><td>Images give direction but no distance; first speed assumption (0.17 m/s) made development paths 16–43% too long</td><td>Development runs</td><td>0.12 ± 0.05 m/s chosen on development data; test paths still about 1.4× too long</td><td class="mid">limit</td></tr>
+<tr><td>44</td><td>Small image set (320×256) matched only 11–76% of steps</td><td>Classical reference earlier</td><td>Full-resolution raw images, contrast enhancement and fisheye undistortion: 43–92%</td><td class="ok">solved</td></tr>
 </table>
 
-<h2>13. How the plan changed, and why</h2>
+<h2>14. How the plan changed, and why</h2>
 <table>
 <tr><th>Change</th><th>Why</th></tr>
 <tr><td>Archaeological sites, IMU, magnetometer and pressure dropped as inputs</td><td>Your scope decision</td></tr>
@@ -408,10 +462,11 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td>Raw correlation changed to cosine correlation and GroupNorm</td><td>Pilot 1 underfit; chosen by a training-only test</td></tr>
 <tr><td>Second seed, CLAHE and time reversal replaced by the displacement-field model</td><td>The correlation model overfit and failed the gate</td></tr>
 <tr><td>Final model and test run after the gate passed</td><td>Your approval</td></tr>
-<tr><td>EKF extension and speed augmentation not done</td><td>You declined ("No, stop here")</td></tr>
+<tr><td>Fusing the CNN-LSTM with an EKF, and speed augmentation, not done</td><td>You declined ("No, stop here")</td></tr>
+<tr><td>Visual-inertial EKF (images + IMU + pressure) added</td><td>Your request: the EKF should use the images too, without COLMAP or the CNN-LSTM</td></tr>
 </table>
 
-<h2>14. Environment, tools and run times</h2>
+<h2>15. Environment, tools and run times</h2>
 <ul>
 <li><b>Machine:</b> MacBook Air M5 (fanless), 16 GB, training on the Apple GPU (PyTorch MPS).</li>
 <li><b>Software:</b> project virtual environment with PyTorch, torchvision, OpenCV, SciPy, pandas and matplotlib. No packages were installed during the project; missing tools were worked around.</li>
@@ -431,7 +486,7 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td><b>Total training</b></td><td></td><td></td><td class="n"><b>about 15.5 h</b></td></tr>
 </table>
 
-<h2>15. What is still open</h2>
+<h2>16. What is still open</h2>
 <ul>
 <li><b>seq01 scale:</b> the board is about 20% larger there, unexplained. The board's real size is unknown.</li>
 <li><b>Heading drift:</b> rotation errors accumulate with nothing to correct them; this is the main cause of trajectory error.</li>
@@ -441,9 +496,10 @@ On those it clearly beats the "always predict the average step" reference: about
 <li><b>Easier test data:</b> the test sequences have no haze or glare flags, so they are easier than parts of the development data.</li>
 <li><b>Test data now used:</b> seq03 and seq06 have been seen, so any later change tested on them would give optimistic numbers.</li>
 <li><b>Not tried:</b> CLAHE and time reversal (cut by the gate, then by time).</li>
+<li><b>Scale:</b> no sensor here measures horizontal distance; every method takes it from development-data speeds and overestimates on the slower test runs.</li>
 </ul>
 
-<h2>16. Lessons</h2>
+<h2>17. Lessons</h2>
 <ol>
 <li><b>A test set is used once.</b> Every decision came from cross-validation; the test was touched only at the end.</li>
 <li><b>Always have a dumb baseline.</b> The first model's loss went down, but "always predict the average" showed it had learned almost nothing.</li>
@@ -457,9 +513,9 @@ On those it clearly beats the "always predict the average step" reference: about
 <li><b>Look at the pictures early.</b> Trajectory maps during development would have shown the drift days sooner.</li>
 <li><b>One seed is one sample.</b> Use at least three when time allows.</li>
 </ol>
-<p><b>Most useful next step if the work continues:</b> fuse the model with the IMU and pressure in an extended Kalman filter (about 8–12 h). The gyroscope corrects rotation, which targets the main weakness (heading drift); pressure fixes depth.</p>
+<p><b>Most useful next step if the work continues:</b> fix the scale. The EKF of section 12 already keeps the heading right and gives the best paths; its remaining error is distance. That needs a sensor that measures it (stereo camera, DVL, known altitude) or a better speed model.</p>
 
-<h2>17. Files</h2>
+<h2>18. Files</h2>
 <table>
 <tr><th>What</th><th>Where</th></tr>
 <tr><td>Stage reports</td><td><code>data/processed/harbor/stage1/STAGE1_REPORT.md</code>, <code>SCALE_INVESTIGATION.md</code>, <code>stage2/STAGE2_REPORT.md</code>, <code>design_check/DESIGN_CHECK.md</code></td></tr>
@@ -469,7 +525,8 @@ On those it clearly beats the "always predict the average step" reference: about
 <tr><td>Model</td><td><code>model/cnn_lstm.py</code> (<code>CNNLSTM</code>, <code>FlowCNNLSTM</code>)</td></tr>
 <tr><td>Training and evaluation</td><td><code>train/run.py</code>, <code>evaluate.py</code>, <code>references.py</code>, <code>run_queue.py</code>, <code>run_flow_queue.py</code>, <code>test_reference.py</code></td></tr>
 <tr><td>Run outputs</td><td><code>data/processed/harbor/stage3/runs/</code> (one folder per run)</td></tr>
-<tr><td>Reports</td><td><code>reports/project_report_2026-11-03.pdf</code> (progress), <code>reports/final_report_2026-11-04.pdf</code> (final), this document</td></tr>
+<tr><td>Kalman filter</td><td><code>ekf/vision.py</code> (image matching), <code>ekf/ekf.py</code>, <code>ekf/evaluate_ekf.py</code>, <code>ekf/make_ekf_figures.py</code>; outputs in <code>data/processed/harbor/ekf/</code></td></tr>
+<tr><td>Reports</td><td><code>reports/project_report_2026-11-03.pdf</code> (progress), <code>reports/final_report_2026-11-04.pdf</code> (final), <code>reports/ekf_report_2026-11-05.pdf</code> (EKF), this document</td></tr>
 </table>
 
 </body></html>

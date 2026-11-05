@@ -312,10 +312,54 @@
   <div class="num">15</div>
 </section>
 
+<!-- vio a -->
+<section class="s">
+  <div class="kick">Kalman filter · images + IMU + pressure</div>
+  <h2>EKF from images + IMU + pressure: heading stays right, best paths</h2>
+  <p style="margin:-8px 0 14px;color:var(--mute);font-size:18px">Classical image matching (SIFT, no learning), gyroscope, accelerometer, pressure · no COLMAP, no CNN-LSTM · settings fixed on development data · run once</p>
+  <table style="font-size:18px">
+    <tr><th>Measure (seq03 / seq06)</th><th>EKF: images + IMU + pressure</th><th>CNN-LSTM</th></tr>
+    <tr><td>End-point error (same start)</td><td class="n ok">2.75 / 0.98 m</td><td class="n">7.81 / 7.98 m</td></tr>
+    <tr><td>Path error, RMSE</td><td class="n ok">1.67 / 0.64 m</td><td class="n">2.99 / 4.72 m</td></tr>
+    <tr><td>Heading error at the end</td><td class="n ok">3° / 5°</td><td class="n">163° / 173°</td></tr>
+    <tr><td>Rotation error per step</td><td class="n ok">0.15° / 0.19°</td><td class="n">0.74° / 0.71°</td></tr>
+    <tr><td>Path length vs true</td><td class="n mid">1.41× / 1.45×</td><td class="n mid">1.33× / 1.38×</td></tr>
+  </table>
+  <div class="cols" style="margin-top:18px">
+    <div><ul>
+      <li>Gyroscope for rotation; image rotations correct its slow bias, which removes the heading drift.</li>
+      <li>Images give the direction of travel; pressure gives depth.</li>
+    </ul></div>
+    <div><ul>
+      <li>No sensor measures distance: scale comes from a typical-speed assumption (0.12 m/s, from development data).</li>
+      <li>So paths are ~1.4× too long on the slower test runs, like the CNN-LSTM.</li>
+    </ul></div>
+  </div>
+  <div class="num">16</div>
+</section>
+
+<!-- vio b -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Kalman filter · path graphs</div>
+  <h2 style="margin-bottom:8px">seq03 and seq06: images + IMU EKF vs CNN-LSTM vs COLMAP</h2>
+  <div class="imgwrap"><img src="figures/ekf_vio_paths_test.png"></div>
+  <div class="foot">Left: shared start, no alignment. Middle: distance from the true position over time. Right: z against time.</div>
+  <div class="num">17</div>
+</section>
+
+<!-- vio xyz -->
+<section class="s" style="padding-bottom:30px">
+  <div class="kick">Kalman filter · position over time</div>
+  <h2 style="margin-bottom:10px">x, y and z against time: EKF vs CNN-LSTM vs COLMAP</h2>
+  <div class="imgwrap"><img src="figures/ekf_xyz_time_test.png"></div>
+  <div class="foot">Same start, no alignment. seq06: the EKF follows all three axes. seq03: x drifts after ~200 s; overshooting peaks are the 1.4× distance overestimate.</div>
+  <div class="num">18</div>
+</section>
+
 <!-- 14 -->
 <section class="s">
   <div class="kick">Problems along the way</div>
-  <h2>41 problems logged; the ones that mattered most</h2>
+  <h2>44 problems logged; the ones that mattered most</h2>
   <table style="font-size:17px">
     <tr><th>Problem</th><th>What we did</th></tr>
     <tr><td>Two ground-truth versions with different scales</td><td>Checked against pressure; used the metric 2021 files, unmodified</td></tr>
@@ -327,8 +371,8 @@
     <tr><td>Fanless Mac throttling; limited Claude credits</td><td>Priority queue, deadline guard, unattended overnight runs</td></tr>
     <tr><td>Model 1 overfit; gate failed</td><td>Displacement-field model under the same rules</td></tr>
   </table>
-  <div class="foot">Full list of 41, with causes and fixes: project_history_2026-11-05.pdf</div>
-  <div class="num">16</div>
+  <div class="foot">Full list of 44, with causes and fixes: project_history_2026-11-05.pdf</div>
+  <div class="num">19</div>
 </section>
 
 <!-- 15 -->
@@ -351,7 +395,7 @@
       <li><b>One seed is one sample.</b></li>
     </ul></div>
   </div>
-  <div class="num">17</div>
+  <div class="num">20</div>
 </section>
 
 <!-- 16 -->
@@ -364,10 +408,10 @@
     <tr><td>Use all 20 frames per second</td><td>Overfitting</td><td class="n">~3 days</td><td>Moderate</td></tr>
     <tr><td>Three seeds, averaged</td><td>Reliability</td><td class="n">~2 days</td><td>Small gain, trustworthy numbers</td></tr>
     <tr><td>Add the Archaeological site's data</td><td>Too little data</td><td class="n">~5 days</td><td>Possibly large; needs testing</td></tr>
-    <tr><td>Kalman filter with IMU + pressure</td><td>Heading, scale, depth</td><td class="n">~3 days</td><td>Largest improvement to the map: targets the heading drift (no longer camera-only)</td></tr>
+    <tr><td>A distance sensor or better speed model for the image + IMU EKF</td><td>Scale</td><td class="n">varies</td><td>The remaining weakness of every method here</td></tr>
   </table>
   <div class="callout">Camera-only: about 2–3 weeks. With sensor fusion: 3–4 weeks. A fresh, untouched test sequence would be needed for an honest new result.</div>
-  <div class="num">18</div>
+  <div class="num">21</div>
 </section>
 
 <!-- 17 -->
@@ -375,7 +419,7 @@
   <div class="kick">Summary</div>
   <h1 style="font-size:46px">A camera-only model that learned real motion</h1>
   <p>About <b style="color:#fff">half the per-step error</b> of the reference and <b style="color:#fff">a third of the rotation error</b> on unseen sequences.</p>
-  <p>Its trajectories still drift: from a shared start it ends about 8 m off on both test sequences, mainly because small rotation errors add up into heading drift. The clear next step is adding the IMU, whose gyroscope corrects rotation.</p>
+  <p>Its trajectories still drift: from a shared start it ends about 8 m off on both test sequences, mainly because small rotation errors add up into heading drift. A Kalman filter on images, IMU and pressure (no learning) keeps the heading right and ends 1–3 m off. Distance, which no sensor here measures, is the weakness left.</p>
   <p style="font-size:18px;margin-top:36px">Thank you · Questions?</p>
 </section>
 

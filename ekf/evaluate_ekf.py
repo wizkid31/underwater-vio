@@ -78,7 +78,8 @@ def score(seq, variant):
              ekf=dict(**traj(pe), rot_err_step_mean_deg=float(rot_err.mean()),
                       trans_err_step_mean_cm=float(np.linalg.norm(te - tg, axis=1).mean() * 100),
                       heading_err_end_deg=float(end_head),
-                      gyro_bias_rad_s=res["bg"].tolist(), acc_bias_m_s2=res["ba"].tolist()),
+                      gyro_bias_rad_s=res["bg"].tolist(), acc_bias_m_s2=res["ba"].tolist(),
+                      vision_updates=res["stats"]),
              cnn_lstm=dict(**traj(Pc), rot_err_step_mean_deg=float(cnn_rot.mean())))
     return m, dict(t=(frames - frames[0]) / 20, gt=pg, ekf=pe, cnn=Pc)
 
@@ -88,12 +89,14 @@ def main():
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--dev", action="store_true")
     g.add_argument("--test", action="store_true")
+    ap.add_argument("--variants", default="vio_speed,vio_free")
+    ap.add_argument("--tag", default="", help="suffix for the metrics file")
     args = ap.parse_args()
     seqs = [3, 6] if args.test else [1, 2, 4, 5, 7]
     OUT.mkdir(parents=True, exist_ok=True)
     allm = {}
     for seq in seqs:
-        for variant in ("speed_prior", "plain"):
+        for variant in args.variants.split(","):
             m, paths = score(seq, variant)
             allm[f"seq{seq:02d}_{variant}"] = m
             np.savez(OUT / f"paths_seq{seq:02d}_{variant}.npz", **paths)
@@ -101,7 +104,7 @@ def main():
             print(f"seq{seq:02d} {variant:11s} path {m['path_m']:5.1f} m | EKF end {e['end_point_m']:8.2f} m  ATE {e['ate_rigid_m']:7.2f}"
                   f"  z-rmse {e['rmse_xyz_m'][2]:5.2f}  rot/step {e['rot_err_step_mean_deg']:.2f} deg  heading@end {e['heading_err_end_deg']:5.1f}"
                   f" | CNN end {c['end_point_m']:5.2f}  ATE {c['ate_rigid_m']:5.2f}  z-rmse {c['rmse_xyz_m'][2]:5.2f}  rot/step {c['rot_err_step_mean_deg']:.2f}")
-    name = "test_metrics.json" if args.test else "dev_metrics.json"
+    name = ("test_metrics" if args.test else "dev_metrics") + args.tag + ".json"
     json.dump(allm, open(OUT / name, "w"), indent=2)
 
 
